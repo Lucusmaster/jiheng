@@ -73,3 +73,7 @@ mvn test
 ```
 
 内置 **15 个** JUnit 5 + MockMvc 端到端自动化集成测试用例（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)），覆盖登录认证、4 角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+
+## 五、开源许可证
+
+本项目的原创代码采用 [MIT 许可证](LICENSE)。第三方组件适用各自的许可证。
