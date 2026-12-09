@@ -1,0 +1,52 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: iiot-pm-backend
+  profiles:
+    default: demo
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+iiot:
+  security:
+    jwt-secret: ${JWT_SECRET:iiot-pm-local-demo-only-jwt-secret-key-please-override-in-env-32bytes}
+    jwt-expire-hours: ${JWT_EXPIRE_HOURS:12}
+    demo-init-password: ${DEMO_INIT_PASSWORD:IiotDemo@2026}
+    allow-demo-init: ${ALLOW_DEMO_INIT:true}
+  redis:
+    enabled: ${IIOT_REDIS_ENABLED:false}
+  mqtt:
+    enabled: ${IIOT_MQTT_ENABLED:false}
+    broker-url: ${MQTT_BROKER_URL:tcp://localhost:1883}
+    client-id: ${MQTT_CLIENT_ID:iiot-pm-server}
+    username: ${MQTT_USERNAME:}
+    password: ${MQTT_PASSWORD:}
+    topic-filter: iiot/devices/+/telemetry
+  scheduler:
+    enabled: ${IIOT_SCHEDULER_ENABLED:true}
+    auto-stream-on-boot: ${IIOT_AUTO_STREAM_ON_BOOT:false}
+
+logging:
+  level:
+    com.iiot.pm: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

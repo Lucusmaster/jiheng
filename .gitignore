@@ -1,0 +1,22 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+backend/target/
+*.jar
+*.war
+*.log
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,26 @@
+# 本地零依赖演示配置（H2 MySQL兼容模式 + 内存状态存储 + 回环MQTT总线）
+# 适合开箱即看、快速答辩演示与单元测试；生产/容器环境请切换到 docker 或 mysql profile
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+  datasource:
+    url: jdbc:h2:mem:iiot_pm;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema-h2.sql
+      data-locations: classpath:db/data-h2.sql
+      encoding: UTF-8
+
+iiot:
+  redis:
+    enabled: false
+  mqtt:
+    enabled: false
+  scheduler:
+    auto-stream-on-boot: true
