@@ -1,0 +1,2 @@
+# Keep CRLF bytes in Windows scripts, including GitHub source archives.
+*.cmd -text

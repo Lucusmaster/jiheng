@@ -17,3 +17,11 @@ JwtAuthenticationFilter.doFilterInternal() / SecurityConfig.securityFilterChain(
 3. 向主分支发起 Pull Request。六份合并后，在仓库根目录按项目 README 启动和测试。
 
 如果共享仓库已包含完整 v2.0 源码，解压相同文件不会产生源码差异。在对应分支提交本模块实际完成的修改或验收工作。
+
+## 工作记录
+
+### 2026-12-09 · 修复 Windows 一键启动
+
+- 复现双击 `启动机衡.cmd` 后的命令解析错误，修正批处理的括号语法并保存为 CRLF。通过 Git 属性保留脚本原始字节，使从 GitHub 下载的源码包也能使用 Windows 换行。
+- 前端首次安装按锁文件执行 `npm ci`。依赖安装、前端构建或后端打包失败时，启动脚本直接显示错误。
+- 在 Windows 上重新生成后端 JAR 和前端静态文件，通过启动脚本验证后端健康状态为 `UP`，前端首页返回 HTTP 200。从源码首次启动需准备 Java、Node.js、npm 和 Maven。

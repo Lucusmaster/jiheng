@@ -31,18 +31,25 @@ if not exist "backend\target\iiot-pm-backend-1.0.0.jar" (
   )
   pushd backend
   call mvn package -DskipTests
-  popd
   if errorlevel 1 (
+    popd
     echo [错误] 后端构建失败，请检查 Maven 输出。
     pause
     exit /b 1
   )
+  popd
 )
 
-if not exist "frontend\node_modules" (
+if not exist "frontend\node_modules\vite\bin\vite.js" (
   echo [提示] 正在安装前端依赖...
   pushd frontend
-  call npm install --no-audit --no-fund
+  call npm ci --no-audit --no-fund
+  if errorlevel 1 (
+    popd
+    echo [错误] 前端依赖安装失败，请检查 npm 输出。
+    pause
+    exit /b 1
+  )
   popd
 )
 
@@ -50,12 +57,18 @@ if not exist "frontend\dist\index.html" (
   echo [提示] 正在构建前端静态产物...
   pushd frontend
   call npm run build
+  if errorlevel 1 (
+    popd
+    echo [错误] 前端构建失败，请检查 npm 输出。
+    pause
+    exit /b 1
+  )
   popd
 )
 
 powershell -NoProfile -Command "try { $r = Invoke-RestMethod http://127.0.0.1:8080/actuator/health -TimeoutSec 2; if ($r.status -eq 'UP') { exit 0 } else { exit 1 } } catch { exit 1 }"
 if errorlevel 1 (
-  echo [启动] 正在启动 Spring Boot 后端服务 (http://127.0.0.1:8080)...
+  echo [启动] 正在启动 Spring Boot 后端服务 http://127.0.0.1:8080 ...
   start "Jiheng Backend" /min java -jar "backend\target\iiot-pm-backend-1.0.0.jar" --spring.profiles.active=demo --server.address=127.0.0.1 --server.port=8080
 )
 
