@@ -1,0 +1,25 @@
+# 生产 / Docker Compose 环境配置（真实 MySQL 8 + Redis 7 + EMQX 5.8）
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/iiot_pm?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${MYSQL_USER:iiot_app}
+    password: ${MYSQL_PASSWORD:}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3000ms
+  sql:
+    init:
+      mode: never
+
+iiot:
+  redis:
+    enabled: true
+  mqtt:
+    enabled: true
+    broker-url: ${MQTT_BROKER_URL:tcp://localhost:1883}
+  scheduler:
+    auto-stream-on-boot: false
