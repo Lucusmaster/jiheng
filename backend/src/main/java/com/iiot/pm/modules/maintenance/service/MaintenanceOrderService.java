@@ -1,6 +1,7 @@
 package com.iiot.pm.modules.maintenance.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.iiot.pm.common.api.PageResult;
 import com.iiot.pm.common.exception.BusinessException;
@@ -80,6 +81,18 @@ public class MaintenanceOrderService {
     @Transactional
     public MaintenanceOrder createOrder(Long deviceId, Long alertEventId, String title, String priority, Long assigneeId, String remark) {
         Device device = deviceService.getByIdOrThrow(deviceId);
+        if (alertEventId != null) {
+            AlertEvent alert = alertEventService.getByIdOrThrow(alertEventId);
+            if (!alert.getDeviceId().equals(device.getId())) {
+                throw new BusinessException("告警所属设备与工单目标设备不一致");
+            }
+            if ("CLOSED".equals(alert.getStatus())) {
+                throw new BusinessException("已关闭的告警不能创建维修工单");
+            }
+            if (alert.getMaintenanceOrderId() != null) {
+                throw new BusinessException(409, "该告警已关联维修工单，请勿重复转单");
+            }
+        }
         LocalDateTime now = LocalDateTime.now();
         Long operatorId = SecurityUtils.getCurrentUserId() != null ? SecurityUtils.getCurrentUserId() : 1L;
 
@@ -87,7 +100,7 @@ public class MaintenanceOrderService {
         order.setOrderNo("WO-" + now.format(NO_FMT) + "-" + ThreadLocalRandom.current().nextInt(1000, 9999));
         order.setDeviceId(device.getId());
         order.setAlertEventId(alertEventId);
-        order.setTitle(title);
+        order.setTitle(title == null ? null : title.trim());
         order.setPriority(StringUtils.hasText(priority) ? priority.toUpperCase() : "MEDIUM");
         order.setCreatedBy(operatorId);
         order.setCreatedAt(now);
@@ -105,8 +118,9 @@ public class MaintenanceOrderService {
         recordHistory(order.getId(), "NONE", order.getStatus(), operatorId,
                 StringUtils.hasText(remark) ? remark : "创建维修工单");
 
-        if (alertEventId != null) {
-            alertEventService.bindMaintenanceOrder(alertEventId, order.getId());
+        if (alertEventId != null && !alertEventService.tryBindMaintenanceOrder(alertEventId, order.getId())) {
+            // 并发转单兜底：事务回滚刚才插入的工单，保证一条告警最多关联一张有效工单
+            throw new BusinessException(409, "该告警已关联维修工单，请勿重复转单");
         }
         auditLogService.record("MAINTENANCE", "CREATE", "POST", "/api/maintenance-orders", "创建维修工单: " + order.getOrderNo());
         return order;
@@ -117,6 +131,9 @@ public class MaintenanceOrderService {
         AlertEvent alert = alertEventService.getByIdOrThrow(alertId);
         if (alert.getMaintenanceOrderId() != null) {
             throw new BusinessException(409, "该告警已关联维修工单，请勿重复转单");
+        }
+        if ("CLOSED".equals(alert.getStatus())) {
+            throw new BusinessException("已关闭的告警不能转为维修工单");
         }
         Device device = deviceService.getByIdOrThrow(alert.getDeviceId());
         String priority = "CRITICAL".equals(alert.getSeverity()) ? "URGENT"
@@ -130,9 +147,12 @@ public class MaintenanceOrderService {
     public MaintenanceOrder transitionStatus(Long id, String targetStatus, Long assigneeId,
                                              String faultReason, String resolutionSteps,
                                              String spareParts, String remark) {
+        if (!StringUtils.hasText(targetStatus)) {
+            throw new BusinessException("目标状态不能为空");
+        }
         MaintenanceOrder order = getByIdOrThrow(id);
         String from = order.getStatus();
-        String to = targetStatus.toUpperCase();
+        String to = targetStatus.trim().toUpperCase();
         Set<String> allowed = ALLOWED_TRANSITIONS.getOrDefault(from, Set.of());
         if (!allowed.contains(to)) {
             throw new BusinessException(String.format("非法工单状态流转：%s -> %s", from, to));
@@ -151,6 +171,16 @@ public class MaintenanceOrderService {
                 order.setAssignedAt(now);
             }
             case "IN_PROGRESS" -> {
+                // 从 COMPLETED 退回返工：清理上一次完工信息，重新进入维修作业
+                if ("COMPLETED".equals(from)) {
+                    order.setCompletedAt(null);
+                    order.setRepairMinutes(null);
+                    // updateById 默认忽略 null 字段，需显式置空数据库列
+                    orderMapper.update(null, new LambdaUpdateWrapper<MaintenanceOrder>()
+                            .eq(MaintenanceOrder::getId, order.getId())
+                            .set(MaintenanceOrder::getCompletedAt, null)
+                            .set(MaintenanceOrder::getRepairMinutes, null));
+                }
                 if (order.getStartedAt() == null) {
                     order.setStartedAt(now);
                 }
@@ -165,7 +195,7 @@ public class MaintenanceOrderService {
                 }
                 order.setFaultReason(faultReason.trim());
                 order.setResolutionSteps(resolutionSteps.trim());
-                order.setSpareParts(spareParts);
+                order.setSpareParts(StringUtils.hasText(spareParts) ? spareParts.trim() : null);
                 order.setCompletedAt(now);
                 LocalDateTime base = order.getStartedAt() != null ? order.getStartedAt() : order.getCreatedAt();
                 int mins = (int) Math.max(1, Duration.between(base, now).toMinutes());
@@ -174,6 +204,12 @@ public class MaintenanceOrderService {
                 device.setLastMaintenanceAt(now);
                 deviceMapper.updateById(device);
                 deviceService.updateOnlineStatus(device, "ONLINE", "维修完工恢复上线: " + order.getOrderNo(), operatorId);
+            }
+            case "CANCELLED" -> {
+                // 取消工单时解除告警绑定，告警可重新转派处理
+                if (order.getAlertEventId() != null) {
+                    alertEventService.unbindMaintenanceOrder(order.getAlertEventId(), order.getId());
+                }
             }
             case "CLOSED" -> {
                 if (order.getAlertEventId() != null) {

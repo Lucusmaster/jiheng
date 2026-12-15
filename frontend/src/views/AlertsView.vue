@@ -5,9 +5,14 @@
         <h2 class="page-title">告警中心与防抖规则配置</h2>
         <p class="page-subtitle">支持阈值+连续命中/持续时长防抖、防告警风暴、告警确认、升级与一键转维修工单</p>
       </div>
-      <el-button v-if="auth.hasAnyRole('ADMIN', 'ENGINEER')" type="primary" @click="ruleVisible = true">
-        新建告警规则
-      </el-button>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <el-tag :type="wsConnected ? 'success' : 'info'" effect="plain" size="small">
+          {{ wsConnected ? 'WebSocket 实时同步' : '实时推送重连中' }}
+        </el-tag>
+        <el-button v-if="auth.hasAnyRole('ADMIN', 'ENGINEER')" type="primary" @click="ruleVisible = true">
+          新建告警规则
+        </el-button>
+      </div>
     </div>
 
     <div class="panel-card">
@@ -75,8 +80,13 @@
             <el-table-column prop="ruleName" label="规则名称" min-width="170" />
             <el-table-column prop="deviceType" label="适用类型" width="110" />
             <el-table-column prop="metricCode" label="指标" width="105" />
-            <el-table-column label="触发条件" width="130">
-              <template #default="{ row }">{{ row.operatorType }} {{ row.thresholdValue }}</template>
+            <el-table-column label="触发条件" width="160">
+              <template #default="{ row }">
+                <template v-if="row.operatorType === 'BETWEEN_OUT'">
+                  {{ row.thresholdValue }} ~ {{ row.thresholdSecondary }} 区间外
+                </template>
+                <template v-else>{{ row.operatorType }} {{ row.thresholdValue }}</template>
+              </template>
             </el-table-column>
             <el-table-column label="防抖策略" width="160">
               <template #default="{ row }">连续 {{ row.consecutiveCount }} 次 / {{ row.durationSeconds }}s</template>
@@ -127,9 +137,18 @@
             <el-option label="大于等于 (GTE)" value="GTE" />
             <el-option label="小于 (LT)" value="LT" />
             <el-option label="小于等于 (LTE)" value="LTE" />
+            <el-option label="区间外 (BETWEEN_OUT)" value="BETWEEN_OUT" />
           </el-select>
         </el-form-item>
-        <el-form-item label="主阈值"><el-input-number v-model="ruleForm.thresholdValue" :precision="2" /></el-form-item>
+        <el-form-item :label="ruleForm.operatorType === 'BETWEEN_OUT' ? '区间下限' : '主阈值'">
+          <el-input-number v-model="ruleForm.thresholdValue" :precision="2" />
+        </el-form-item>
+        <el-form-item v-if="ruleForm.operatorType === 'BETWEEN_OUT'" label="区间上限">
+          <el-input-number v-model="ruleForm.thresholdSecondary" :precision="2" />
+        </el-form-item>
+        <div v-if="ruleForm.operatorType === 'BETWEEN_OUT'" class="form-hint">
+          数值低于下限或高于上限时判定为越限（区间内为正常）
+        </div>
         <el-form-item label="连续命中防抖"><el-input-number v-model="ruleForm.consecutiveCount" :min="1" :max="20" /></el-form-item>
         <el-form-item label="持续秒数防抖"><el-input-number v-model="ruleForm.durationSeconds" :min="0" :max="600" /></el-form-item>
         <el-form-item label="告警级别">
@@ -168,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { alertApi, authApi } from '../api/iiot'
 import { useAuthStore } from '../stores/auth'
@@ -176,6 +195,7 @@ import { useAuthStore } from '../stores/auth'
 const auth = useAuthStore()
 const activeTab = ref('events')
 const loading = ref(false)
+const wsConnected = ref(false)
 const alerts = ref<any[]>([])
 const alertTotal = ref(0)
 const rules = ref<any[]>([])
@@ -189,6 +209,7 @@ const ruleForm = reactive({
   metricCode: 'temperature',
   operatorType: 'GT',
   thresholdValue: 82,
+  thresholdSecondary: undefined as number | undefined,
   consecutiveCount: 3,
   durationSeconds: 0,
   severity: 'CRITICAL'
@@ -241,7 +262,26 @@ async function submitConvert() {
 }
 
 async function submitRule() {
-  await alertApi.createRule(ruleForm)
+  if (!ruleForm.ruleName.trim()) {
+    ElMessage.warning('请填写规则名称')
+    return
+  }
+  if (ruleForm.operatorType === 'BETWEEN_OUT') {
+    if (ruleForm.thresholdSecondary == null) {
+      ElMessage.warning('区间外告警必须填写区间上限（次阈值）')
+      return
+    }
+    if (ruleForm.thresholdSecondary <= ruleForm.thresholdValue) {
+      ElMessage.warning('区间上限必须大于区间下限（主阈值）')
+      return
+    }
+  }
+  const payload = {
+    ...ruleForm,
+    ruleName: ruleForm.ruleName.trim(),
+    thresholdSecondary: ruleForm.operatorType === 'BETWEEN_OUT' ? ruleForm.thresholdSecondary : undefined
+  }
+  await alertApi.createRule(payload)
   ElMessage.success('告警规则创建成功')
   ruleVisible.value = false
   loadRules()
@@ -259,11 +299,91 @@ async function deleteRule(row: any) {
   loadRules()
 }
 
+// ---- WebSocket 实时告警刷新（断线自动重连 + 节流刷新列表） ----
+let ws: WebSocket | null = null
+let wsReconnectTimer: number | null = null
+let refreshTimer: number | null = null
+let unmounted = false
+
+function scheduleReconnect() {
+  if (unmounted || wsReconnectTimer !== null) return
+  wsReconnectTimer = window.setTimeout(() => {
+    wsReconnectTimer = null
+    connectWs()
+  }, 3000)
+}
+
+function scheduleAlertRefresh() {
+  if (refreshTimer !== null) return
+  refreshTimer = window.setTimeout(async () => {
+    refreshTimer = null
+    try {
+      await loadAlerts()
+    } catch {
+      // 实时刷新失败不打断页面，稍后由其他事件或手动筛选恢复
+    }
+  }, 600)
+}
+
+function connectWs() {
+  if (unmounted) return
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  try {
+    ws = new WebSocket(`${proto}://${window.location.host}/ws/telemetry`)
+  } catch {
+    scheduleReconnect()
+    return
+  }
+  ws.onopen = () => {
+    wsConnected.value = true
+  }
+  ws.onclose = () => {
+    wsConnected.value = false
+    ws = null
+    scheduleReconnect()
+  }
+  ws.onerror = () => {
+    ws?.close()
+  }
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data)
+      // 新告警产生或告警超时升级时，后端广播 ALERT 事件，自动刷新当前列表
+      if (msg.type === 'ALERT') {
+        scheduleAlertRefresh()
+      }
+    } catch {
+      // 忽略无法解析的推送帧
+    }
+  }
+}
+
 onMounted(async () => {
+  connectWs()
   await Promise.all([loadAlerts(), loadRules()])
   if (auth.hasAnyRole('ADMIN', 'ENGINEER', 'SUPERVISOR')) {
     const uRes = await authApi.listUsers('TECHNICIAN')
     technicians.value = uRes.data
   }
 })
+
+onUnmounted(() => {
+  unmounted = true
+  if (wsReconnectTimer !== null) window.clearTimeout(wsReconnectTimer)
+  if (refreshTimer !== null) window.clearTimeout(refreshTimer)
+  if (ws) {
+    ws.onclose = null
+    ws.close()
+    ws = null
+  }
+})
 </script>
+
+<style scoped>
+.form-hint {
+  margin: -8px 0 14px 115px;
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+</style>
