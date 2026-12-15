@@ -24,6 +24,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Slf4j
@@ -44,6 +45,9 @@ public class TelemetryIngestionService {
     private final AtomicLong duplicateCount = new AtomicLong(0);
     private final AtomicLong outOfOrderCount = new AtomicLong(0);
     private final AtomicLong invalidCount = new AtomicLong(0);
+
+    /** 设备最近一次写入 last_seen_at 的时间，热路径按 5s 节流，减少高频遥测下的数据库写放大。 */
+    private final Map<Long, Long> lastSeenWriteAt = new ConcurrentHashMap<>();
 
     public IngestResult ingest(TelemetryMessage msg) {
         totalReceived.incrementAndGet();
@@ -163,8 +167,13 @@ public class TelemetryIngestionService {
 
         if (device.getLastSeenAt() == null || record.getCollectedAt().isAfter(device.getLastSeenAt())) {
             device.setLastSeenAt(record.getCollectedAt());
-            device.setUpdatedAt(receivedAt);
-            deviceMapper.updateById(device);
+            long nowMs = System.currentTimeMillis();
+            Long lastWrite = lastSeenWriteAt.get(device.getId());
+            if (lastWrite == null || nowMs - lastWrite >= 5_000L) {
+                device.setUpdatedAt(receivedAt);
+                deviceMapper.updateById(device);
+                lastSeenWriteAt.put(device.getId(), nowMs);
+            }
         }
         if ("OFFLINE".equals(device.getOnlineStatus())) {
             deviceService.updateOnlineStatus(device, "ONLINE", "收到有效遥测数据恢复在线", null);

@@ -26,6 +26,16 @@
 | 9 | Docker 模式无法从环境变量打开自动遥测流 | 新同学用 Docker 启动后工作台没有实时波形 | `application-docker.yml` 改为 `${IIOT_AUTO_STREAM_ON_BOOT:false}`，`.env.example` 补充说明 | 配置项可覆盖 |
 | 10 | 放行了不存在的 `/api/auth/demo-accounts`；README 缺 Maven 前置、账号表与构建缓存说明 | 新同学按 README 跑不起来 | 删除无用放行；README 补充 Maven 3.9+、4 个演示账号表、`启动机衡.cmd` 只构建一次的行为说明 | 文档核对 |
 
+### 设备与遥测模块专项（任子睿负责部分）
+
+| # | 问题 | 修复 | 验证 |
+|---|---|---|---|
+| 11 | `RedisTelemetryStateStore.incrementDebounce()` 是 get→+1→set 的读改写，Redis 模式并发下会丢防抖计数 | 改为 Lua 脚本原子执行：`HINCRBY` 计数、`HSETNX` 记录首次命中时间、`PEXPIRE` 续期 | 集成测试走 H2 内存实现；Lua 返回结构与原 `DebounceState` 对齐 |
+| 12 | MQTT 模式 `publishAndIngest()` 只返回 `PUBLISHED_MQTT`，模拟器拿不到真实入库结果 | 按 `msgId` 注册 `CompletableFuture`，订阅回调入库后回传结果；1.5 秒超时回退为 `PUBLISHED_MQTT` | `MqttBridgeServiceTest` 回环路径通过 |
+| 13 | WebSocket 空闲会被 Nginx 默认 60s 断开 | 服务端每 30s 发送 `PingMessage` 保活，断开的 session 自动清理 | 调度器启动无副作用，集成测试通过 |
+| 14 | 每条遥测都写一次 `device.last_seen_at`，高频下数据库写放大 | 按设备 5 秒节流持久化，内存对象仍实时更新；心跳阈值 30s 不受影响 | 19 个集成测试（含心跳离线）全部通过 |
+| 15 | MQTT 畸形报文、WebSocket 握手鉴权无自动化覆盖 | 新增 `MqttBridgeServiceTest`（3 例）与 `JwtHandshakeInterceptorTest`（3 例） | 6 个单测通过 |
+
 ## 三、涉及文件
 
 **后端**
@@ -40,6 +50,12 @@
 - `backend/src/main/resources/application-docker.yml`
 - `backend/src/main/resources/db/data-h2.sql`
 - `backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java`（+4 用例）
+- `backend/src/main/java/com/iiot/pm/modules/telemetry/store/RedisTelemetryStateStore.java`（Lua 原子防抖）
+- `backend/src/main/java/com/iiot/pm/modules/telemetry/service/MqttBridgeService.java`（发布结果关联）
+- `backend/src/main/java/com/iiot/pm/config/TelemetryWebSocketHandler.java`（心跳保活）
+- `backend/src/main/java/com/iiot/pm/modules/telemetry/service/TelemetryIngestionService.java`（last_seen 节流）
+- `backend/src/test/java/com/iiot/pm/modules/telemetry/service/MqttBridgeServiceTest.java`（新增）
+- `backend/src/test/java/com/iiot/pm/config/JwtHandshakeInterceptorTest.java`（新增）
 
 **前端**
 
@@ -55,9 +71,11 @@
 ## 四、测试结果
 
 ```
-Tests run: 19, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 25, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
+
+其中 19 个 MockMvc 端到端集成用例、6 个轻量单元用例（MQTT 编解码/回环 3 个、WebSocket 握手鉴权 3 个）。
 
 新增用例：
 
@@ -75,4 +93,4 @@ BUILD SUCCESS
 
 ## 六、周报可用文案（代码栏）
 
-> 本周完成安全与闭环加固：为维修工单状态流转补上按目标状态的 RBAC 校验，修复取消工单后告警被永久占用、设备提前恢复在线两处状态残留；模拟器故障注入改用历史时间戳，并新增同步回放入参，保证 Docker + MQTT 模式下仍能拿到真实入库结果；WebSocket 增加 JWT 握手鉴权，登录页去掉硬编码口令；集成测试从 15 个扩到 19 个，`mvn test` 全部通过。
+> 本周完成安全与闭环加固：为维修工单状态流转补上按目标状态的 RBAC 校验，修复取消工单后告警被永久占用、设备提前恢复在线两处状态残留；模拟器故障注入改用历史时间戳，并新增同步回放入参，保证 Docker + MQTT 模式下仍能拿到真实入库结果；WebSocket 增加 JWT 握手鉴权与 30 秒心跳保活，Redis 防抖计数改为 Lua 原子执行，遥测热路径的 last_seen 写入按 5 秒节流；测试从 15 个扩到 25 个（19 集成 + 6 单元），`mvn test` 全部通过。

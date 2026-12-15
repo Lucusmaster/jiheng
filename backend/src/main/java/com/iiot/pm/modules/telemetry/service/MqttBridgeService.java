@@ -14,6 +14,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * MQTT 接入桥接服务：
@@ -47,6 +52,12 @@ public class MqttBridgeService {
     private String topicFilter;
 
     private MqttClient mqttClient;
+
+    /** 发布后等待订阅回调回传真实入库结果的挂起请求（msgId -> future）。 */
+    private final Map<String, CompletableFuture<IngestResult>> pendingResults = new ConcurrentHashMap<>();
+
+    @Value("${iiot.mqtt.await-result-ms:1500}")
+    private long awaitResultMs;
 
     @PostConstruct
     public void start() {
@@ -101,12 +112,21 @@ public class MqttBridgeService {
             if (mqttEnabled && mqttClient != null && mqttClient.isConnected()) {
                 MqttMessage mqttMessage = new MqttMessage(json.getBytes(StandardCharsets.UTF_8));
                 mqttMessage.setQos(1);
-                mqttClient.publish(topic, mqttMessage);
-                return IngestResult.builder()
-                        .status("PUBLISHED_MQTT")
-                        .msgId(msg.getMsgId())
-                        .detail("已发布至 EMQX Topic: " + topic)
-                        .build();
+                CompletableFuture<IngestResult> future = new CompletableFuture<>();
+                pendingResults.put(msg.getMsgId(), future);
+                try {
+                    mqttClient.publish(topic, mqttMessage);
+                    // 同步等待订阅回调返回真实入库结果，保证模拟器拿到的不是“已发布”占位状态
+                    return future.get(awaitResultMs, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException timeout) {
+                    return IngestResult.builder()
+                            .status("PUBLISHED_MQTT")
+                            .msgId(msg.getMsgId())
+                            .detail("已发布至 EMQX，但 " + awaitResultMs + "ms 内未收到订阅回传")
+                            .build();
+                } finally {
+                    pendingResults.remove(msg.getMsgId());
+                }
             }
             return handleRawPayload(topic, json);
         } catch (Exception ex) {
@@ -121,7 +141,13 @@ public class MqttBridgeService {
     public IngestResult handleRawPayload(String topic, String rawJson) {
         try {
             TelemetryMessage msg = objectMapper.readValue(rawJson, TelemetryMessage.class);
-            return ingestionService.ingest(msg);
+            IngestResult result = ingestionService.ingest(msg);
+            CompletableFuture<IngestResult> waiter = msg.getMsgId() == null
+                    ? null : pendingResults.remove(msg.getMsgId());
+            if (waiter != null) {
+                waiter.complete(result);
+            }
+            return result;
         } catch (Exception ex) {
             log.warn("Malformed MQTT payload on topic {}: {}", topic, ex.getMessage());
             return IngestResult.builder()
