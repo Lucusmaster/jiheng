@@ -55,7 +55,7 @@
 
       <div v-if="benchResult" class="kpi-grid" style="margin-bottom: 0">
         <div class="kpi-card">
-          <span class="kpi-label">消息吞吐量 (Throughput)</span>
+          <span class="kpi-label">入库吞吐量</span>
           <span class="kpi-value" style="color: #0284c7">{{ benchResult.throughputMsgPerSec }} msg/s</span>
           <span class="kpi-sub">总耗时 {{ benchResult.elapsedMs }} ms</span>
         </div>
@@ -63,15 +63,16 @@
           <span class="kpi-label">成功入库消息数</span>
           <span class="kpi-value" style="color: #10b981">{{ benchResult.acceptedMessages }} / {{ benchResult.totalMessages }}</span>
           <span class="kpi-sub">并发线程 {{ benchResult.concurrency }}</span>
+          <span class="kpi-sub">重复 {{ benchResult.duplicateRejected }} · 拒收 {{ benchResult.rejectedMessages }} · 失败 {{ benchResult.failedMessages }} · 超时 {{ benchResult.timedOutMessages }}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">平均接入延迟</span>
-          <span class="kpi-value">{{ benchResult.avgIngestDelayMs }} ms</span>
-          <span class="kpi-sub">P95 延迟 {{ benchResult.p95IngestDelayMs }} ms</span>
+          <span class="kpi-value">{{ formatLatency(benchResult.avgIngestDelayMs) }}</span>
+          <span class="kpi-sub">P95 延迟 {{ formatLatency(benchResult.p95IngestDelayMs) }}</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">端到端告警延迟</span>
-          <span class="kpi-value">{{ benchResult.avgAlertLatencyMs }} ms</span>
+          <span class="kpi-value">{{ formatLatency(benchResult.avgAlertLatencyMs) }}</span>
           <span class="kpi-sub">从采集时间到告警触发</span>
         </div>
       </div>
@@ -156,12 +157,21 @@ async function triggerScenario(code: string) {
   }
 }
 
+function formatLatency(ms: number | null | undefined) {
+  return ms == null ? '无样本' : `${ms} ms`
+}
+
 async function runBenchmark() {
   benchmarking.value = true
+  benchResult.value = null
   try {
     const res = await simulatorApi.benchmark(benchForm.messageCount, benchForm.concurrency)
     benchResult.value = res.data
-    ElMessage.success(`压测完成：吞吐量 ${res.data.throughputMsgPerSec} msg/s`)
+    if (res.data.timedOutMessages || res.data.failedMessages) {
+      ElMessage.warning("压测存在超时或失败，请查看结果明细")
+    } else {
+      ElMessage.success(`压测完成：入库吞吐量 ${res.data.throughputMsgPerSec} msg/s`)
+    }
   } finally {
     benchmarking.value = false
   }
