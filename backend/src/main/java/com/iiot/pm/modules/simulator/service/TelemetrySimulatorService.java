@@ -107,7 +107,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                 double high = m.getNormalHigh() != null ? m.getNormalHigh().doubleValue() : 60.0;
                 double mid = (low + high) / 2.0;
                 double val = mid + (rand.nextDouble() - 0.5) * (high - low) * 0.45;
-                mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                publishTelemetry(TelemetryMessage.builder()
                         .msgId("live-" + UUID.randomUUID())
                         .deviceCode(device.getDeviceCode())
                         .metricCode(m.getMetricCode())
@@ -129,18 +129,30 @@ public class TelemetrySimulatorService implements ApplicationRunner {
     }
 
     public Map<String, Object> runScenario(String scenario, Long deviceId) {
+        return runScenario(scenario, deviceId, false);
+    }
+
+    /**
+     * @param sync true 时绕过 MQTT 异步回调、直接同步入库，
+     *             保证验收回放返回的 DUPLICATE / OUT_OF_ORDER / INVALID 结果可断言，
+     *             也避免预测评估读到尚未落库的数据。
+     */
+    public Map<String, Object> runScenario(String scenario, Long deviceId, boolean sync) {
         Device device = deviceId != null ? deviceService.getByIdOrThrow(deviceId)
                 : deviceService.getByIdOrThrow(1L);
         String code = scenario == null ? "NORMAL_BURST" : scenario.toUpperCase();
         List<IngestResult> results = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
+        java.util.function.Function<TelemetryMessage, IngestResult> sink = sync
+                ? ingestionService::ingest
+                : mqttBridgeService::publishAndIngest;
 
         switch (code) {
             case "FAULT_SPIKE" -> {
                 // Inject 5 escalating overheating & high vibration points (crossing 75℃ T-04 threshold)
                 for (int i = 0; i < 5; i++) {
-                    LocalDateTime ts = now.plusSeconds(i * 2L);
-                    results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                    LocalDateTime ts = now.minusSeconds((4L - i) * 2L);
+                    results.add(sink.apply(TelemetryMessage.builder()
                             .msgId("fault-temp-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
                             .metricCode("temperature")
@@ -148,7 +160,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                             .unit("℃")
                             .collectedAt(ts)
                             .build()));
-                    results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                    results.add(sink.apply(TelemetryMessage.builder()
                             .msgId("fault-vib-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
                             .metricCode("vibration")
@@ -164,8 +176,8 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                 double[] temps = {71.2, 68.4, 64.9, 61.5};
                 double[] vibs = {3.4, 2.9, 2.4, 2.1};
                 for (int i = 0; i < temps.length; i++) {
-                    LocalDateTime ts = now.plusSeconds(i * 2L);
-                    results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                    LocalDateTime ts = now.minusSeconds((3L - i) * 2L);
+                    results.add(sink.apply(TelemetryMessage.builder()
                             .msgId("cool-temp-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
                             .metricCode("temperature")
@@ -173,7 +185,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                             .unit("℃")
                             .collectedAt(ts)
                             .build()));
-                    results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                    results.add(sink.apply(TelemetryMessage.builder()
                             .msgId("cool-vib-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
                             .metricCode("vibration")
@@ -194,11 +206,11 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                         .unit("℃")
                         .collectedAt(now)
                         .build();
-                results.add(mqttBridgeService.publishAndIngest(msg));
-                results.add(mqttBridgeService.publishAndIngest(msg));
+                results.add(sink.apply(msg));
+                results.add(sink.apply(msg));
             }
             case "OUT_OF_ORDER" -> {
-                results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                results.add(sink.apply(TelemetryMessage.builder()
                         .msgId("ooo-new-" + UUID.randomUUID())
                         .deviceCode(device.getDeviceCode())
                         .metricCode("temperature")
@@ -206,7 +218,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                         .unit("℃")
                         .collectedAt(now)
                         .build()));
-                results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                results.add(sink.apply(TelemetryMessage.builder()
                         .msgId("ooo-late-" + UUID.randomUUID())
                         .deviceCode(device.getDeviceCode())
                         .metricCode("temperature")
@@ -216,7 +228,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                         .build()));
             }
             case "INVALID_DATA" -> {
-                results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                results.add(sink.apply(TelemetryMessage.builder()
                         .msgId("invalid-demo-" + UUID.randomUUID())
                         .deviceCode(device.getDeviceCode())
                         .metricCode("temperature")
@@ -244,7 +256,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                     double low = m.getNormalLow() != null ? m.getNormalLow().doubleValue() : 10.0;
                     double high = m.getNormalHigh() != null ? m.getNormalHigh().doubleValue() : 60.0;
                     double val = (low + high) / 2.0 + (ThreadLocalRandom.current().nextDouble() - 0.5) * 4.0;
-                    results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
+                    results.add(sink.apply(TelemetryMessage.builder()
                             .msgId("norm-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
                             .metricCode(m.getMetricCode())
@@ -261,6 +273,10 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                 "deviceCode", device.getDeviceCode(),
                 "results", results
         );
+    }
+
+    private void publishTelemetry(TelemetryMessage msg) {
+        mqttBridgeService.publishAndIngest(msg);
     }
 
     public Map<String, Object> runBenchmark(int messageCount, int concurrency) {

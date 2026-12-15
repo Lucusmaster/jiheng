@@ -112,6 +112,20 @@ public class AlertEventService {
         alertEventMapper.updateById(event);
     }
 
+    /**
+     * 工单取消时解除告警与工单的关联，避免告警被永久占用、无法再次转单。
+     * 这里用 UpdateWrapper 显式写入 null，MyBatis-Plus 默认会忽略实体里的 null 字段。
+     */
+    public void unbindMaintenanceOrder(Long alertId, Long orderId) {
+        AlertEvent event = getByIdOrThrow(alertId);
+        if (event.getMaintenanceOrderId() != null && event.getMaintenanceOrderId().equals(orderId)) {
+            alertEventMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AlertEvent>()
+                    .eq(AlertEvent::getId, alertId)
+                    .set(AlertEvent::getMaintenanceOrderId, null)
+                    .set(AlertEvent::getUpdatedAt, LocalDateTime.now()));
+        }
+    }
+
     @Scheduled(fixedDelay = 60_000)
     public void escalateOverdueAlerts() {
         if (!schedulerEnabled) return;

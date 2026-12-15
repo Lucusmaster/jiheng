@@ -148,7 +148,8 @@ async function toggleStream(val: any) {
 async function triggerScenario(code: string) {
   runningCode.value = code
   try {
-    const res = await simulatorApi.runScenario(code, targetDeviceId.value)
+    // 验收回放使用同步入库，保证 DUPLICATE / OUT_OF_ORDER / INVALID 结果真实可断言
+    const res = await simulatorApi.runScenario(code, targetDeviceId.value, true)
     lastScenarioOutput.value = res.data
     ElMessage.success(`场景 [${code}] 回放执行完成`)
   } finally {

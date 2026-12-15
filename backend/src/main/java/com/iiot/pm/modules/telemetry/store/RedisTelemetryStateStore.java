@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -22,6 +23,18 @@ public class RedisTelemetryStateStore implements TelemetryStateStore {
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+
+    /**
+     * 防抖计数用 Lua 原子执行：HINCRBY 计数 + HSETNX 首次命中时间 + 续期，
+     * 避免 get -> 反序列化 -> +1 -> set 的读改写竞态导致高并发下丢计数。
+     */
+    private static final DefaultRedisScript<List> DEBOUNCE_SCRIPT = new DefaultRedisScript<>(
+            "local count = redis.call('HINCRBY', KEYS[1], 'count', 1) "
+                    + "local first = redis.call('HGET', KEYS[1], 'first') "
+                    + "if not first then redis.call('HSET', KEYS[1], 'first', ARGV[1]); first = ARGV[1] end "
+                    + "redis.call('PEXPIRE', KEYS[1], ARGV[2]) "
+                    + "return {count, first}",
+            List.class);
 
     @Override
     public boolean markMessageProcessedIfNew(String msgId, long ttlSeconds) {
@@ -67,18 +80,18 @@ public class RedisTelemetryStateStore implements TelemetryStateStore {
     @Override
     public DebounceState incrementDebounce(Long ruleId, Long deviceId, LocalDateTime collectedAt) {
         String key = "iiot:debounce:" + ruleId + ":" + deviceId;
-        String existing = redisTemplate.opsForValue().get(key);
-        DebounceState state;
         try {
-            if (existing == null) {
-                state = new DebounceState(1, collectedAt);
-            } else {
-                state = objectMapper.readValue(existing, DebounceState.class);
-                state.setHitCount(state.getHitCount() + 1);
-            }
-            redisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(state), Duration.ofMinutes(30));
-            return state;
+            List<?> result = redisTemplate.execute(DEBOUNCE_SCRIPT, List.of(key),
+                    collectedAt.toString(), String.valueOf(Duration.ofMinutes(30).toMillis()));
+            long count = result != null && !result.isEmpty()
+                    ? ((Number) result.get(0)).longValue()
+                    : 1L;
+            LocalDateTime first = result != null && result.size() > 1
+                    ? LocalDateTime.parse(String.valueOf(result.get(1)))
+                    : collectedAt;
+            return new DebounceState((int) count, first);
         } catch (Exception ex) {
+            log.warn("Atomic debounce script failed, fallback to single hit: {}", ex.getMessage());
             return new DebounceState(1, collectedAt);
         }
     }

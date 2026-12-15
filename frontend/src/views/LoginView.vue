@@ -20,7 +20,7 @@
       </el-form>
 
       <div class="demo-roles">
-        <div class="demo-title">一键填入演示角色账号（体验 4 角色 RBAC 权限控制）</div>
+        <div class="demo-title">一键填入演示角色账号（默认密码 IiotDemo@2026；若 Docker 改过 .env 请手动输入自定义密码）</div>
         <div class="role-grid">
           <button v-for="acc in demoAccounts" :key="acc.username" type="button" class="role-btn" @click="fillAccount(acc.username)">
             <strong>{{ acc.label }}</strong>
@@ -42,9 +42,13 @@ const router = useRouter()
 const auth = useAuthStore()
 const loading = ref(false)
 
+// 默认口令仅用于本地 demo；Docker 模式若在 .env 修改了 DEMO_INIT_PASSWORD，
+// 通过 VITE_DEMO_INIT_PASSWORD 注入，避免登录页“一键填入”写死旧密码导致 401
+const demoPassword = (import.meta as any).env.VITE_DEMO_INIT_PASSWORD || ''
+
 const form = reactive({
   username: 'admin',
-  password: 'IiotDemo@2026'
+  password: demoPassword
 })
 
 const demoAccounts = [
@@ -56,7 +60,10 @@ const demoAccounts = [
 
 function fillAccount(username: string) {
   form.username = username
-  form.password = 'IiotDemo@2026'
+  form.password = demoPassword
+  if (!demoPassword) {
+    ElMessage.info('已填入账号，请输入密码（默认 IiotDemo@2026；若改过 .env 请使用自定义密码）')
+  }
 }
 
 async function handleSubmit() {
