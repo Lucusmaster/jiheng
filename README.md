@@ -21,29 +21,53 @@
 
 ---
 
-## 二、快速启动方式
+## 二、环境要求与快速启动方式
+
+### 环境前置要求
+
+| 启动方式 | 所需环境 | 说明 |
+| :--- | :--- | :--- |
+| 方式 A / B（本地 `demo` 零 Docker 模式） | **JDK 17+**、**Maven 3.9+**、**Node.js 18+** | 使用内置 H2（MySQL 兼容模式）+ 内存状态存储，开箱即用 |
+| 方式 C（Docker Compose 全栈模式） | **Docker Desktop / Docker Engine + Compose v2** | 自动编排 MySQL 8 + Redis 7 + EMQX 5.8 + 前后端容器 |
 
 ### 方式 A：Windows 一键启动（推荐答辩 / 体验）
-确保已安装 JDK 17+ 与 Node.js 18+，直接双击根目录的 `启动机衡.cmd`（会自动检测并启动后端 `8080` 与前端 `5173`，就绪后自动打开浏览器）。
+确保已安装 **JDK 17+**、**Maven 3.9+** 与 **Node.js 18+** 并配置 `PATH`，直接双击根目录的 `启动机衡.cmd`（自动检测并启动后端 `8080` 与前端 `5173`，就绪后自动打开浏览器）。
 
-### 方式 B：命令行本地开发模式（默认 `demo` profile，零 Docker 依赖）
-```powershell
-# 1. 启动后端（端口 8080，自动初始化 M-01 ~ M-08 演示库与实时遥测流）
+> **缓存产物提醒**：`启动机衡.cmd` 默认复用已构建的 `backend/target/iiot-pm-backend-1.0.0.jar` 与 `frontend/dist/`。**修改源码后**请在终端运行 `启动机衡.cmd --rebuild` 强制重新打包，或改用下方方式 B 热重载开发。
+
+### 方式 B：命令行本地开发模式（默认 `demo` profile，跨平台通用）
+
+**Windows (PowerShell) / macOS / Linux（需开启两个终端分别启动前后端）：**
+```bash
+# 终端 1：启动后端（端口 8080，自动初始化 M-01 ~ M-08 演示库与实时遥测流）
 cd backend
 mvn spring-boot:run
 
-# 2. 启动前端（端口 5173）
+# 终端 2：启动前端（端口 5173）
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
 ### 方式 C：完整容器化部署（MySQL 8 + Redis 7 + EMQX 5.8 + 前后端）
+
+**Windows PowerShell：**
 ```powershell
 Copy-Item .env.example .env
-# 修改 .env 中本地口令后一键启动全部 5 个容器：
+# 编辑 .env，替换本地数据库、Redis、EMQX、JWT 与演示账号口令后启动全部 5 个容器：
 docker compose --profile full up -d --build
 ```
+
+**macOS / Linux：**
+```bash
+cp .env.example .env
+# 编辑 .env，替换本地口令后启动全部 5 个容器：
+docker compose --profile full up -d --build
+```
+
+> **Docker 模式重要说明**：
+> 1. **账号初始化口令**：`.env` 中的 `DEMO_INIT_PASSWORD` 在 `docker` 模式首次初始化数据库（`ALLOW_DEMO_INIT=true`）时同样生效。若您修改了该口令，登录页会自动识别并仅一键填入用户名，请手动输入 `.env` 中自定义的 `DEMO_INIT_PASSWORD`。
+> 2. **实时遥测流开关**：Docker 模式默认开启 `IIOT_AUTO_STREAM_ON_BOOT=true`（启动后自动生成历史波形并开启实时流）；如需静默启动，可在 `.env` 中将其设为 `false`，再于「模拟回放与压测」页面手动开启。
 
 * 前端监控平台：`http://127.0.0.1:5173`
 * 后端 Swagger 文档：`http://127.0.0.1:8080/swagger-ui.html`
@@ -51,9 +75,16 @@ docker compose --profile full up -d --build
 
 ---
 
-## 三、4 分钟答辩演示剧本（与代码 100% 对应）
+## 三、内置演示账号与 4 分钟答辩演示剧本
 
-演示账号统一使用 `.env` 中 `DEMO_INIT_PASSWORD` 初始化（本地 `demo` 模式默认 `IiotDemo@2026`，登录页支持一键填入）：
+演示账号统一使用环境变量 `DEMO_INIT_PASSWORD` 首次初始化（本地 `demo` 模式默认 `IiotDemo@2026`，登录页支持一键填入；若在 `.env` 自定义了口令则需手动输入）：
+
+| 用户名 | 角色编码 | 角色名称 | 核心权限范围 |
+| :--- | :--- | :--- | :--- |
+| `admin` | `ADMIN` | 平台管理员 | 设备注册/编辑、规则管理、工单全流程、操作审计日志 |
+| `engineer` | `ENGINEER` | 设备工程师 | 告警规则维护、告警确认/转单、工单派单/复核关闭、预测评测、模拟器压测 |
+| `technician` | `TECHNICIAN` | 维修人员 | 仅对指派给本人的工单执行接单（`IN_PROGRESS`）与完工填报（`COMPLETED`），禁止越权派单/关闭/取消 |
+| `supervisor` | `SUPERVISOR` | 生产主管 | 只读查看车间监控、设备健康/MTTR 报表与操作审计日志 |
 
 | 时间 | 演示步骤 | 页面与操作 | 评委核对证据 |
 | :--- | :--- | :--- | :--- |
@@ -67,13 +98,11 @@ docker compose --profile full up -d --build
 
 ## 四、自动化测试
 
-```powershell
+```bash
 cd backend
 mvn test
 ```
 
-内置 **15 个** JUnit 5 + MockMvc 端到端自动化集成测试用例（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)），覆盖登录认证、4 角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
-
-## 五、开源许可证
-
-本项目的原创代码采用 [MIT 许可证](LICENSE)。第三方组件适用各自的许可证。
+内置 **21 个** JUnit 5 + MockMvc 自动化集成测试用例：
+* **15 项业务主链路测试**（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）：覆盖登录认证、角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+* **6 项安全权限与操作审计测试**（[SecurityAndAuditIntegrationTest.java](backend/src/test/java/com/iiot/pm/SecurityAndAuditIntegrationTest.java)）：覆盖 `/api/auth/login-config` 无密配置探测、伪造/篡改 JWT 401 拒绝、WebSocket 握手 JWT 鉴权拦截、维修工单按目标状态与归属人的细粒度 RBAC 隔离、4 角色接口访问矩阵，以及登录成功/失败与越权拦截审计留痕（含真实操作人、客户端 IP 与事务独立提交验证）。

@@ -15,6 +15,8 @@ export interface PageResult<T> {
 }
 
 export const authApi = {
+  loginConfig: () =>
+    http.get<any, ApiResult<{ allowDemoInit: boolean; defaultDemoPasswordActive: boolean }>>('/auth/login-config'),
   login: (username: string, password: string) =>
     http.post<any, ApiResult<{ token: string; user: any }>>('/auth/login', { username, password }),
   me: () => http.get<any, ApiResult<any>>('/auth/me'),

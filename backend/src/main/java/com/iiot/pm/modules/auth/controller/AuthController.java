@@ -25,6 +25,11 @@ public class AuthController {
     private final AuthService authService;
     private final AuditLogService auditLogService;
 
+    @GetMapping("/auth/login-config")
+    public Result<Map<String, Object>> loginConfig() {
+        return Result.ok(authService.getLoginConfig());
+    }
+
     @PostMapping("/auth/login")
     public Result<Map<String, Object>> login(@Valid @RequestBody LoginRequest request) {
         return Result.ok(authService.login(request.getUsername(), request.getPassword()));
