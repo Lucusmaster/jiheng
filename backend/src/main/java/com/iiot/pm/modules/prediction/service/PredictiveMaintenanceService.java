@@ -52,12 +52,16 @@ public class PredictiveMaintenanceService {
         String worstMetricName = "综合运行指标";
 
         for (DeviceMetric metric : metrics) {
+            // 先按采集时间倒序取窗口内最近 120 条，再反转为时间正序参与趋势计算；
+            // 若直接 orderByAsc + LIMIT，窗口数据量超过 120 时只会评估到最早的一批样本。
             List<TelemetryRecord> records = telemetryRecordMapper.selectList(new LambdaQueryWrapper<TelemetryRecord>()
                     .eq(TelemetryRecord::getDeviceId, deviceId)
                     .eq(TelemetryRecord::getMetricCode, metric.getMetricCode())
                     .ge(TelemetryRecord::getCollectedAt, since)
-                    .orderByAsc(TelemetryRecord::getCollectedAt)
+                    .orderByDesc(TelemetryRecord::getCollectedAt)
+                    .orderByDesc(TelemetryRecord::getId)
                     .last("LIMIT 120"));
+            Collections.reverse(records);
 
             if (records.isEmpty()) {
                 records = telemetryRecordMapper.selectList(new LambdaQueryWrapper<TelemetryRecord>()
