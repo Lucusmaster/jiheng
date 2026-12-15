@@ -950,7 +950,8 @@ function movePlotScrub(e: PointerEvent) {
 
 function connectWs() {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  ws = new WebSocket(`${proto}://${window.location.host}/ws/telemetry`)
+  const token = localStorage.getItem('iiot_token') || ''
+  ws = new WebSocket(`${proto}://${window.location.host}/ws/telemetry?token=${encodeURIComponent(token)}`)
   ws.onopen = () => { wsConnected.value = true }
   ws.onclose = () => { wsConnected.value = false }
   ws.onmessage = (ev) => {

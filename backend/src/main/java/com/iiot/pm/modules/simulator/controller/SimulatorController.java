@@ -30,7 +30,8 @@ public class SimulatorController {
     @PostMapping("/scenario")
     @PreAuthorize("hasAnyRole('ADMIN','ENGINEER')")
     public Result<Map<String, Object>> scenario(@RequestBody ScenarioRequest req) {
-        return Result.ok(simulatorService.runScenario(req.getScenario(), req.getDeviceId()));
+        return Result.ok(simulatorService.runScenario(req.getScenario(), req.getDeviceId(),
+                Boolean.TRUE.equals(req.getSync())));
     }
 
     @PostMapping("/benchmark")
@@ -45,6 +46,8 @@ public class SimulatorController {
     public static class ScenarioRequest {
         private String scenario;
         private Long deviceId = 1L;
+        /** true 时同步入库，便于验收回放拿到真实的 DUPLICATE / OUT_OF_ORDER / INVALID 结果 */
+        private Boolean sync = false;
     }
 
     @Data

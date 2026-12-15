@@ -7,6 +7,8 @@ import com.iiot.pm.modules.alert.entity.AlertEvent;
 import com.iiot.pm.modules.alert.mapper.AlertEventMapper;
 import com.iiot.pm.modules.device.entity.Device;
 import com.iiot.pm.modules.device.mapper.DeviceMapper;
+import com.iiot.pm.modules.maintenance.entity.MaintenanceOrder;
+import com.iiot.pm.modules.maintenance.mapper.MaintenanceOrderMapper;
 import com.iiot.pm.modules.telemetry.dto.IngestResult;
 import com.iiot.pm.modules.telemetry.dto.TelemetryMessage;
 import com.iiot.pm.modules.telemetry.entity.TelemetryRecord;
@@ -58,6 +60,9 @@ class IiotPlatformIntegrationTest {
 
     @Autowired
     private DeviceMapper deviceMapper;
+
+    @Autowired
+    private MaintenanceOrderMapper orderMapper;
 
     @Autowired
     private DeviceHeartbeatScheduler heartbeatScheduler;
@@ -295,7 +300,7 @@ class IiotPlatformIntegrationTest {
                 .deviceCode("M-07")
                 .metricCode("temperature")
                 .value(BigDecimal.valueOf(78.8))
-                .collectedAt(base.plusSeconds(2))
+                .collectedAt(base.plusSeconds(4))
                 .build());
         assertThat(hit1.isAlertTriggered()).isFalse();
         assertThat(hit2.isAlertTriggered()).isFalse();
@@ -305,7 +310,7 @@ class IiotPlatformIntegrationTest {
                 .deviceCode("M-07")
                 .metricCode("temperature")
                 .value(BigDecimal.valueOf(81.3))
-                .collectedAt(base.plusSeconds(3))
+                .collectedAt(base.plusSeconds(7))
                 .build());
         assertThat(hit3.isAlertTriggered()).isTrue();
         assertThat(hit3.getAlertEventId()).isNotNull();
@@ -315,7 +320,7 @@ class IiotPlatformIntegrationTest {
                 .deviceCode("M-07")
                 .metricCode("temperature")
                 .value(BigDecimal.valueOf(82.1))
-                .collectedAt(base.plusSeconds(4))
+                .collectedAt(base.plusSeconds(8))
                 .build());
         assertThat(hit4.isAlertTriggered()).isFalse();
     }
@@ -497,5 +502,122 @@ class IiotPlatformIntegrationTest {
         // Fixed seed guarantees identical reproducible results and positive lead time gain over fixed threshold
         assertThat(d1.path("trendModel").path("medianLeadGainOverBaselineSec").asDouble()).isGreaterThan(0.0);
         assertThat(d1.path("segments")).isEqualTo(d2.path("segments"));
+    }
+
+    private void transition(long orderId, String token, Map<String, Object> body, int expectStatus) throws Exception {
+        mockMvc.perform(patch("/api/maintenance-orders/" + orderId + "/status")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().is(expectStatus));
+    }
+
+    @Test
+    @Order(16)
+    void test16_transitionRoleGuardEnforcesMaintenanceRbac() throws Exception {
+        String adminToken = loginAndGetToken("admin", "IiotDemo@2026");
+        String engineerToken = loginAndGetToken("engineer", "IiotDemo@2026");
+        String techToken = loginAndGetToken("technician", "IiotDemo@2026");
+
+        MvcResult created = mockMvc.perform(post("/api/maintenance-orders")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "deviceId", 4,
+                                "title", "RBAC 校验用维修工单",
+                                "priority", "MEDIUM"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long orderId = objectMapper.readTree(created.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        // 维修人员不能自行派单
+        transition(orderId, techToken, Map.of("targetStatus", "ASSIGNED", "assigneeId", 3), 403);
+
+        // 工程师完成派单
+        transition(orderId, engineerToken, Map.of("targetStatus", "ASSIGNED", "assigneeId", 3), 200);
+        transition(orderId, techToken, Map.of("targetStatus", "IN_PROGRESS"), 200);
+        transition(orderId, techToken, Map.of(
+                "targetStatus", "COMPLETED",
+                "faultReason", "RBAC 测试根因",
+                "resolutionSteps", "RBAC 测试步骤"), 200);
+
+        // 维修人员不能自行验收关闭，必须由工程师复核
+        transition(orderId, techToken, Map.of("targetStatus", "CLOSED"), 403);
+        transition(orderId, engineerToken, Map.of("targetStatus", "CLOSED"), 200);
+    }
+
+    @Test
+    @Order(17)
+    void test17_cancelOrderReleasesAlertForConvertAgain() throws Exception {
+        String engineerToken = loginAndGetToken("engineer", "IiotDemo@2026");
+
+        MaintenanceOrder bound = orderMapper.selectOne(new LambdaQueryWrapper<MaintenanceOrder>()
+                .isNotNull(MaintenanceOrder::getAlertEventId)
+                .eq(MaintenanceOrder::getStatus, "ASSIGNED")
+                .last("LIMIT 1"));
+        assertThat(bound).isNotNull();
+
+        // 取消工单应释放告警关联
+        transition(bound.getId(), engineerToken,
+                Map.of("targetStatus", "CANCELLED", "remark", "取消后重新派单测试"), 200);
+
+        // 同一告警可以再次转单（修复前固定返回 409）
+        mockMvc.perform(post("/api/alerts/" + bound.getAlertEventId() + "/convert-order")
+                        .header("Authorization", "Bearer " + engineerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("assigneeId", 3, "remark", "取消后重新转单"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.data.alertEventId").value(bound.getAlertEventId()));
+    }
+
+    @Test
+    @Order(18)
+    void test18_deviceRestoredOnlineOnlyAfterOrderClosed() throws Exception {
+        String adminToken = loginAndGetToken("admin", "IiotDemo@2026");
+        String engineerToken = loginAndGetToken("engineer", "IiotDemo@2026");
+        String techToken = loginAndGetToken("technician", "IiotDemo@2026");
+
+        MvcResult created = mockMvc.perform(post("/api/maintenance-orders")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "deviceId", 6,
+                                "title", "设备恢复时机校验工单",
+                                "priority", "LOW"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long orderId = objectMapper.readTree(created.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        transition(orderId, engineerToken, Map.of("targetStatus", "ASSIGNED", "assigneeId", 3), 200);
+        transition(orderId, techToken, Map.of("targetStatus", "IN_PROGRESS"), 200);
+        assertThat(deviceMapper.selectById(6L).getOnlineStatus()).isEqualTo("MAINTENANCE");
+
+        transition(orderId, techToken, Map.of(
+                "targetStatus", "COMPLETED",
+                "faultReason", "过载测试",
+                "resolutionSteps", "更换轴承"), 200);
+        assertThat(deviceMapper.selectById(6L).getOnlineStatus())
+                .as("维修员完工后设备仍处于维修状态，等待工程师验收")
+                .isEqualTo("MAINTENANCE");
+
+        transition(orderId, engineerToken, Map.of("targetStatus", "CLOSED"), 200);
+        assertThat(deviceMapper.selectById(6L).getOnlineStatus()).isEqualTo("ONLINE");
+    }
+
+    @Test
+    @Order(19)
+    void test19_simulatorSyncScenarioReturnsRealEvidence() throws Exception {
+        String engineerToken = loginAndGetToken("engineer", "IiotDemo@2026");
+        mockMvc.perform(post("/api/simulator/scenario")
+                        .header("Authorization", "Bearer " + engineerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "scenario", "DUPLICATE_MSG",
+                                "deviceId", 2,
+                                "sync", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.results[0].status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.data.results[1].status").value("DUPLICATE"));
     }
 }

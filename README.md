@@ -24,7 +24,9 @@
 ## 二、快速启动方式
 
 ### 方式 A：Windows 一键启动（推荐答辩 / 体验）
-确保已安装 JDK 17+ 与 Node.js 18+，直接双击根目录的 `启动机衡.cmd`（会自动检测并启动后端 `8080` 与前端 `5173`，就绪后自动打开浏览器）。
+确保已安装 **JDK 17+、Maven 3.9+、Node.js 18+**（本项目未内置 Maven Wrapper），直接双击根目录的 `启动机衡.cmd`（会自动检测并启动后端 `8080` 与前端 `5173`，就绪后自动打开浏览器）。
+
+> 注意：脚本仅在 `backend\target\*.jar`、`frontend\dist\index.html` 不存在时才构建。**修改源码后再次双击会直接运行旧产物**，请先删除这两个目录，或改用方式 B 热重载开发。
 
 ### 方式 B：命令行本地开发模式（默认 `demo` profile，零 Docker 依赖）
 ```powershell
@@ -45,6 +47,9 @@ Copy-Item .env.example .env
 docker compose --profile full up -d --build
 ```
 
+* **登录密码**：Docker 模式首次初始化会使用 `.env` 里的 `DEMO_INIT_PASSWORD`，与本地 `demo` 模式的默认口令不同。登录页不再预填密码，可直接手动输入；如需继续一键填入，给前端注入 `VITE_DEMO_INIT_PASSWORD` 后重新构建。
+* **实时遥测流**：Docker 模式默认关闭开机自动流（`IIOT_AUTO_STREAM_ON_BOOT=false`），可在「模拟回放与压测」页手动开启，或启动时设置 `IIOT_AUTO_STREAM_ON_BOOT=true`。
+
 * 前端监控平台：`http://127.0.0.1:5173`
 * 后端 Swagger 文档：`http://127.0.0.1:8080/swagger-ui.html`
 * EMQX 控制台（Docker 模式）：`http://127.0.0.1:18083`
@@ -54,6 +59,13 @@ docker compose --profile full up -d --build
 ## 三、4 分钟答辩演示剧本（与代码 100% 对应）
 
 演示账号统一使用 `.env` 中 `DEMO_INIT_PASSWORD` 初始化（本地 `demo` 模式默认 `IiotDemo@2026`，登录页支持一键填入）：
+
+| 账号 | 角色 | 典型职责 |
+| :--- | :--- | :--- |
+| `admin` | 平台管理员 | 设备注册、全量管理 |
+| `engineer` | 设备工程师 | 告警规则、预测评估、工单派单与验收关闭 |
+| `technician` | 维修人员 | 接单、填报根因/步骤/备件并完工 |
+| `supervisor` | 生产主管 | 健康报表、只读统计 |
 
 | 时间 | 演示步骤 | 页面与操作 | 评委核对证据 |
 | :--- | :--- | :--- | :--- |
@@ -72,7 +84,7 @@ cd backend
 mvn test
 ```
 
-内置 **15 个** JUnit 5 + MockMvc 端到端自动化集成测试用例（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)），覆盖登录认证、4 角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+内置 **25 个** 自动化测试用例：19 个 JUnit 5 + MockMvc 端到端集成用例（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）与 6 个轻量单元用例（MQTT 编解码/回环、WebSocket 握手鉴权），覆盖登录认证、4 角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、**工单目标状态的细粒度 RBAC 校验**、**取消工单释放告警后可重新转单**、**设备仅在验收关闭后恢复在线**、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
 
 ## 五、开源许可证
 

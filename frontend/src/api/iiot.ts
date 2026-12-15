@@ -83,8 +83,8 @@ export const simulatorApi = {
   status: () => http.get<any, ApiResult<{ streamRunning: boolean }>>('/simulator/status'),
   toggleStream: (running: boolean) =>
     http.post<any, ApiResult<{ streamRunning: boolean }>>('/simulator/stream', null, { params: { running } }),
-  runScenario: (scenario: string, deviceId: number) =>
-    http.post<any, ApiResult<any>>('/simulator/scenario', { scenario, deviceId }),
+  runScenario: (scenario: string, deviceId: number, sync = false) =>
+    http.post<any, ApiResult<any>>('/simulator/scenario', { scenario, deviceId, sync }),
   benchmark: (messageCount: number, concurrency: number) =>
     http.post<any, ApiResult<any>>('/simulator/benchmark', { messageCount, concurrency })
 }

@@ -140,9 +140,16 @@ public class MaintenanceOrderService {
 
         LocalDateTime now = LocalDateTime.now();
         Long operatorId = SecurityUtils.getCurrentUserId() != null ? SecurityUtils.getCurrentUserId() : 1L;
+        assertTransitionRole(to, order, operatorId);
         Device device = deviceService.getByIdOrThrow(order.getDeviceId());
 
         switch (to) {
+            case "CANCELLED" -> {
+                // 工单取消后必须释放告警，否则该告警会被永久标记为“已转单”而无法再次派单
+                if (order.getAlertEventId() != null) {
+                    alertEventService.unbindMaintenanceOrder(order.getAlertEventId(), order.getId());
+                }
+            }
             case "ASSIGNED" -> {
                 if (assigneeId == null) {
                     throw new BusinessException("分派工单时必须指定维修人员");
@@ -173,7 +180,6 @@ public class MaintenanceOrderService {
 
                 device.setLastMaintenanceAt(now);
                 deviceMapper.updateById(device);
-                deviceService.updateOnlineStatus(device, "ONLINE", "维修完工恢复上线: " + order.getOrderNo(), operatorId);
             }
             case "CLOSED" -> {
                 if (order.getAlertEventId() != null) {
@@ -181,6 +187,12 @@ public class MaintenanceOrderService {
                     if (!"CLOSED".equals(alert.getStatus())) {
                         alertEventService.close(alert.getId(), "关联维修工单已验收关闭: " + order.getOrderNo());
                     }
+                }
+                // 设备恢复在线由“工程师验收关闭”触发，而不是维修员完工时提前恢复
+                Device current = deviceService.getByIdOrThrow(order.getDeviceId());
+                if ("MAINTENANCE".equals(current.getOnlineStatus())) {
+                    deviceService.updateOnlineStatus(current, "ONLINE",
+                            "工单验收关闭恢复上线: " + order.getOrderNo(), operatorId);
                 }
             }
             default -> {}
@@ -195,6 +207,34 @@ public class MaintenanceOrderService {
         auditLogService.record("MAINTENANCE", "STATUS_" + to, "PATCH", "/api/maintenance-orders/" + id + "/status",
                 String.format("工单 %s 状态流转: %s -> %s", order.getOrderNo(), from, to));
         return order;
+    }
+
+    /**
+     * 按目标状态做细粒度 RBAC 校验：分派/取消/验收关闭属于管理动作，
+     * 维修人员只能推进自己名下工单的“处理中/完工”。
+     */
+    private void assertTransitionRole(String to, MaintenanceOrder order, Long operatorId) {
+        boolean manager = SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("ENGINEER");
+        boolean technician = SecurityUtils.hasRole("TECHNICIAN");
+        switch (to) {
+            case "ASSIGNED", "CANCELLED", "CLOSED" -> {
+                if (!manager) {
+                    throw new BusinessException(403, "仅管理员或设备工程师可执行该工单流转: " + to);
+                }
+            }
+            case "IN_PROGRESS", "COMPLETED" -> {
+                if (manager) {
+                    return;
+                }
+                if (!technician) {
+                    throw new BusinessException(403, "无权限执行工单流转: " + to);
+                }
+                if (order.getAssigneeId() == null || !order.getAssigneeId().equals(operatorId)) {
+                    throw new BusinessException(403, "维修人员只能操作分配给自己的工单");
+                }
+            }
+            default -> { }
+        }
     }
 
     private void recordHistory(Long orderId, String fromStatus, String toStatus, Long operatorId, String remark) {
