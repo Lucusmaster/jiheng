@@ -56,12 +56,13 @@ public class InMemoryTelemetryStateStore implements TelemetryStateStore {
     @Override
     public DebounceState incrementDebounce(Long ruleId, Long deviceId, LocalDateTime collectedAt) {
         String key = ruleId + ":" + deviceId;
+        // 返回新的不可变状态副本，避免调用方持有旧 state 引用时被后续命中就地修改
         return debounceMap.compute(key, (k, state) -> {
             if (state == null) {
                 return new DebounceState(1, collectedAt);
             }
-            state.setHitCount(state.getHitCount() + 1);
-            return state;
+            LocalDateTime firstHitAt = state.getFirstHitAt() != null ? state.getFirstHitAt() : collectedAt;
+            return new DebounceState(state.getHitCount() + 1, firstHitAt);
         });
     }
 
