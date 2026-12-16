@@ -1,3 +1,4 @@
+
 <template>
   <div class="jiheng-sheet">
     <!-- Top Blueprint Header -->
@@ -350,6 +351,7 @@
           <div>设备运行状态：<strong>{{ selectedDevice?.onlineStatus || '--' }}</strong>（当前温度 {{ displayTemp !== null ? displayTemp.toFixed(1) : '--' }} °C）</div>
           <div v-if="activeAlert">关联告警编号：<code class="mono">{{ activeAlert.alertNo }}</code>（{{ activeAlert.status }} / {{ activeAlert.severity }}）</div>
           <div v-if="activeOrder">关联工单编号：<code class="mono">{{ activeOrder.orderNo }}</code>（{{ activeOrder.status }}）</div>
+          <div v-if="activeOrder?.assigneeId">当前维修员：<strong>{{ technicianName(activeOrder.assigneeId) }}</strong></div>
           <div v-if="activeOrder?.repairMinutes">本次修复耗时 MTTR：<strong>{{ activeOrder.repairMinutes }} 分钟</strong></div>
         </div>
 
@@ -360,6 +362,22 @@
           <label>故障根因<input v-model="repairForm.faultReason" class="jh-input" placeholder="如：冷却风扇积尘导致轴承温升" /></label>
           <label>处理步骤与复测结果<input v-model="repairForm.resolutionSteps" class="jh-input" placeholder="如：清理风道、加注润滑脂，空载复测 61.5℃ 正常" /></label>
           <label>消耗备件<input v-model="repairForm.spareParts" class="jh-input" placeholder="如：耐高温润滑脂 200g, 滤网×1" /></label>
+        </div>
+
+        <div
+          v-if="(!activeOrder && activeAlert && activeAlert.status !== 'CLOSED') || activeOrder?.status === 'PENDING'"
+          class="repair-form technician-picker"
+        >
+          <label>
+            指派维修人员
+            <select v-model="selectedTechnicianId" class="jh-input" :disabled="technicians.length === 0">
+              <option :value="null">请选择维修人员</option>
+              <option v-for="technician in technicians" :key="technician.id" :value="technician.id">
+                {{ technician.realName || technician.username }}
+              </option>
+            </select>
+          </label>
+          <small v-if="technicians.length === 0" class="picker-hint">暂无可用维修员，请先确认维修员账号已初始化。</small>
         </div>
 
         <div style="display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap">
@@ -405,7 +423,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElNotification } from 'element-plus'
-import { alertApi, deviceApi, maintenanceApi, predictionApi, simulatorApi } from '../api/iiot'
+import { alertApi, authApi, deviceApi, maintenanceApi, predictionApi, simulatorApi } from '../api/iiot'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -435,6 +453,8 @@ const latestMetrics = ref<any[]>([])
 const tempHistory = ref<any[]>([])
 const alerts = ref<any[]>([])
 const orders = ref<any[]>([])
+const technicians = ref<any[]>([])
+const selectedTechnicianId = ref<number | null>(null)
 const orderHistory = ref<any[]>([])
 const predictions = ref<any[]>([])
 const stats = ref<any>({})
@@ -509,6 +529,25 @@ const parsedExplainable = computed(() => {
 
 function getDeviceByCode(code: string) {
   return devices.value.find((d) => d.deviceCode === code)
+}
+
+function technicianName(id?: number | null) {
+  if (!id) return '--'
+  const technician = technicians.value.find((item) => item.id === id)
+  return technician?.realName || technician?.username || `用户 ${id}`
+}
+
+async function loadTechnicians() {
+  if (!auth.hasAnyRole('ADMIN', 'ENGINEER', 'SUPERVISOR')) return
+  try {
+    const response = await authApi.listUsers('TECHNICIAN')
+    technicians.value = response.data || []
+    if (!selectedTechnicianId.value && technicians.value.length > 0) {
+      selectedTechnicianId.value = technicians.value[0].id
+    }
+  } catch {
+    technicians.value = []
+  }
 }
 
 function getMotorStatus(code: string) {
@@ -664,10 +703,13 @@ const handoffActionLabel = computed(() => {
 
 const canAdvanceHandoff = computed(() => {
   if (!activeOrder.value && activeAlert.value && activeAlert.value.status !== 'CLOSED') {
-    return auth.hasAnyRole('ADMIN', 'ENGINEER')
+    return auth.hasAnyRole('ADMIN', 'ENGINEER') && selectedTechnicianId.value !== null
   }
   if (!activeOrder.value) return false
   if (activeOrder.value.status === 'PENDING' || activeOrder.value.status === 'COMPLETED') {
+    if (activeOrder.value.status === 'PENDING') {
+      return auth.hasAnyRole('ADMIN', 'ENGINEER') && selectedTechnicianId.value !== null
+    }
     return auth.hasAnyRole('ADMIN', 'ENGINEER')
   }
   if (activeOrder.value.status === 'ASSIGNED' || activeOrder.value.status === 'IN_PROGRESS') {
@@ -683,7 +725,11 @@ const handoffHint = computed(() => {
   if (!canAdvanceHandoff.value) {
     return `当前身份（${currentRoleLabel.value}）无权执行下一步操作，后端 RBAC 将拒绝越权请求；请切换对应角色演示。`
   }
-  if (!activeOrder.value) return '设备工程师核对持续高温证据后，一键确认告警并指派维修员（王强）处理。'
+  if (!activeOrder.value) {
+    return technicians.value.length > 0
+      ? '设备工程师核对持续高温证据后，选择维修员并分派处理。'
+      : '当前没有可用维修员，初始化维修员账号后才能分派工单。'
+  }
   if (activeOrder.value.status === 'ASSIGNED') return '维修人员点击接单开始现场作业，设备状态将同步转为 MAINTENANCE。'
   if (activeOrder.value.status === 'IN_PROGRESS') return '请填写故障根因、处理步骤与备件后提交完工，系统将自动计算 MTTR 修复时长。'
   if (activeOrder.value.status === 'COMPLETED') return '设备工程师核对维修记录及降温读数后验收关闭，关联告警自动同步关闭。'
@@ -739,6 +785,9 @@ async function loadSelectedDeviceDetails() {
     cursorIndex.value = Math.max(0, tempHistory.value.length - 1)
   }
   if (activeOrder.value) {
+    if (activeOrder.value.assigneeId) {
+      selectedTechnicianId.value = activeOrder.value.assigneeId
+    }
     const hRes = await maintenanceApi.history(activeOrder.value.id)
     orderHistory.value = hRes.data
   } else {
@@ -796,15 +845,23 @@ async function executeHandoffStep() {
   busyAction.value = true
   try {
     if (!activeOrder.value && activeAlert.value && activeAlert.value.status !== 'CLOSED') {
+      if (selectedTechnicianId.value === null) {
+        ElMessage.warning('请先选择维修人员')
+        return
+      }
       await alertApi.convertToOrder(activeAlert.value.id, {
-        assigneeId: 3,
+        assigneeId: selectedTechnicianId.value,
         remark: `工程师确认 ${activeAlert.value.alertNo} 并分派维修单`
       })
       ElMessage.success('已确认告警并生成真实维修工单')
     } else if (activeOrder.value) {
       const st = activeOrder.value.status
       if (st === 'PENDING') {
-        await maintenanceApi.updateStatus(activeOrder.value.id, { targetStatus: 'ASSIGNED', assigneeId: 3, remark: '指派维修人员' })
+        if (selectedTechnicianId.value === null) {
+          ElMessage.warning('请先选择维修人员')
+          return
+        }
+        await maintenanceApi.updateStatus(activeOrder.value.id, { targetStatus: 'ASSIGNED', assigneeId: selectedTechnicianId.value, remark: '指派维修人员' })
       } else if (st === 'ASSIGNED') {
         await maintenanceApi.updateStatus(activeOrder.value.id, { targetStatus: 'IN_PROGRESS', remark: '维修人员接单开始维修' })
       } else if (st === 'IN_PROGRESS') {
@@ -941,7 +998,7 @@ function connectWs() {
 }
 
 onMounted(async () => {
-  await refreshAll()
+  await Promise.all([refreshAll(), loadTechnicians()])
   connectWs()
 })
 
@@ -1531,6 +1588,17 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
   margin-top: 12px;
+}
+
+.technician-picker {
+  padding: 10px 12px;
+  border: 1px solid #c5d6f0;
+  background: #eef4fc;
+}
+
+.picker-hint {
+  color: #9a3412;
+  font-size: 12px;
 }
 
 .repair-form label {
