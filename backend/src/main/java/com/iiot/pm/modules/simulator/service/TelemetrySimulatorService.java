@@ -1,5 +1,6 @@
 package com.iiot.pm.modules.simulator.service;
 
+import com.iiot.pm.common.exception.BusinessException;
 import com.iiot.pm.modules.device.entity.Device;
 import com.iiot.pm.modules.device.entity.DeviceMetric;
 import com.iiot.pm.modules.device.mapper.DeviceMapper;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
@@ -264,84 +266,119 @@ public class TelemetrySimulatorService implements ApplicationRunner {
     }
 
     public Map<String, Object> runBenchmark(int messageCount, int concurrency) {
+        return runBenchmark(messageCount, concurrency, Duration.ofSeconds(15));
+    }
+
+    Map<String, Object> runBenchmark(int messageCount, int concurrency, Duration timeout) {
         int safeCount = Math.max(50, Math.min(messageCount, 3000));
         int safeThreads = Math.max(1, Math.min(concurrency, 16));
-        List<Device> devices = deviceService.listAllDevices();
-        String[] metrics = {"temperature", "vibration", "current"};
+        List<Device> devices = deviceService.listAllDevices().stream()
+                .filter(device -> Integer.valueOf(1).equals(device.getEnabled()))
+                .toList();
+        if (devices.isEmpty()) {
+            throw new BusinessException("没有启用的设备可用于压测");
+        }
+
+        String batchId = UUID.randomUUID().toString();
+        List<Callable<IngestResult>> tasks = new ArrayList<>(safeCount);
+        for (int i = 0; i < safeCount; i++) {
+            int index = i;
+            Device device = devices.get(i % devices.size());
+            tasks.add(() -> sendBenchmarkSample(batchId, index, device));
+        }
 
         ExecutorService pool = Executors.newFixedThreadPool(safeThreads);
-        List<Long> ingestLatencies = Collections.synchronizedList(new ArrayList<>(safeCount));
-        List<Long> alertLatencies = Collections.synchronizedList(new ArrayList<>());
-        CountDownLatch latch = new CountDownLatch(safeCount);
-        int[] accepted = {0};
-        int[] duplicate = {0};
-
         long startNanos = System.nanoTime();
-        for (int i = 0; i < safeCount; i++) {
-            final int idx = i;
-            pool.submit(() -> {
-                try {
-                    Device d = devices.get(idx % devices.size());
-                    String m = metrics[idx % metrics.length];
-                    double val = switch (m) {
-                        case "temperature" -> 50.0 + (idx % 12);
-                        case "vibration" -> 1.8 + (idx % 5) * 0.3;
-                        default -> 22.0 + (idx % 8);
-                    };
-                    IngestResult res = ingestionService.ingest(TelemetryMessage.builder()
-                            .msgId("bench-" + System.nanoTime() + "-" + idx)
-                            .deviceCode(d.getDeviceCode())
-                            .metricCode(m)
-                            .value(BigDecimal.valueOf(val).setScale(2, RoundingMode.HALF_UP))
-                            .collectedAt(LocalDateTime.now())
-                            .build());
-                    synchronized (accepted) {
-                        if ("ACCEPTED".equals(res.getStatus()) || "OUT_OF_ORDER".equals(res.getStatus())) {
-                            accepted[0]++;
-                        } else if ("DUPLICATE".equals(res.getStatus())) {
-                            duplicate[0]++;
-                        }
-                    }
-                    if (res.getIngestDelayMs() != null) {
-                        ingestLatencies.add(res.getIngestDelayMs());
-                    }
-                    if (res.getAlertLatencyMs() != null) {
-                        alertLatencies.add(res.getAlertLatencyMs());
-                    }
-                } finally {
-                    latch.countDown();
-                }
-            });
-        }
-
         try {
-            latch.await(60, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
+            List<Future<IngestResult>> outcomes = pool.invokeAll(tasks, timeout.toNanos(), TimeUnit.NANOSECONDS);
+            long elapsedMs = Math.max(1, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+            return benchmarkReport(outcomes, safeThreads, elapsedMs);
+        } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+            throw new BusinessException(503, "压测已中断");
         } finally {
-            pool.shutdown();
+            pool.shutdownNow();
+        }
+    }
+
+    private IngestResult sendBenchmarkSample(String batchId, int index, Device device) {
+        String metric = switch (index % 3) {
+            case 0 -> "temperature";
+            case 1 -> "vibration";
+            default -> "current";
+        };
+        double value = switch (metric) {
+            case "temperature" -> 50.0 + index % 12;
+            case "vibration" -> 1.8 + (index % 5) * 0.3;
+            default -> 22.0 + index % 8;
+        };
+        return ingestionService.ingest(TelemetryMessage.builder()
+                .msgId("bench-" + batchId + "-" + index)
+                .deviceCode(device.getDeviceCode())
+                .metricCode(metric)
+                .value(BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP))
+                .collectedAt(LocalDateTime.now())
+                .build());
+    }
+
+    private Map<String, Object> benchmarkReport(List<Future<IngestResult>> outcomes, int concurrency,
+                                                long elapsedMs) throws InterruptedException {
+        int accepted = 0;
+        int duplicate = 0;
+        int rejected = 0;
+        int failed = 0;
+        int timedOut = 0;
+        List<Long> ingestLatencies = new ArrayList<>();
+        List<Long> alertLatencies = new ArrayList<>();
+        for (Future<IngestResult> outcome : outcomes) {
+            IngestResult result;
+            try {
+                result = outcome.get();
+            } catch (CancellationException ex) {
+                timedOut++;
+                continue;
+            } catch (ExecutionException ex) {
+                if (failed == 0) {
+                    log.warn("Benchmark ingestion failed: {}", ex.getCause().getClass().getSimpleName());
+                }
+                failed++;
+                continue;
+            }
+            switch (result.getStatus()) {
+                case "ACCEPTED", "OUT_OF_ORDER" -> {
+                    accepted++;
+                    if (result.getIngestDelayMs() != null) ingestLatencies.add(result.getIngestDelayMs());
+                    if (result.getAlertLatencyMs() != null) alertLatencies.add(result.getAlertLatencyMs());
+                }
+                case "DUPLICATE" -> duplicate++;
+                default -> rejected++;
+            }
         }
 
-        long elapsedMs = Math.max(1, (System.nanoTime() - startNanos) / 1_000_000L);
-        double throughput = BigDecimal.valueOf((safeCount * 1000.0) / elapsedMs)
-                .setScale(2, RoundingMode.HALF_UP).doubleValue();
-
-        Collections.sort(ingestLatencies);
-        double avgIngestMs = ingestLatencies.stream().mapToLong(Long::longValue).average().orElse(0.0);
-        long p95IngestMs = ingestLatencies.isEmpty() ? 0L
-                : ingestLatencies.get((int) Math.min(ingestLatencies.size() - 1, Math.floor(ingestLatencies.size() * 0.95)));
-        double avgAlertMs = alertLatencies.stream().mapToLong(Long::longValue).average().orElse(avgIngestMs);
-
+        ingestLatencies.sort(Long::compareTo);
+        int p95Rank = (int) Math.ceil(ingestLatencies.size() * 0.95);
         Map<String, Object> report = new LinkedHashMap<>();
-        report.put("totalMessages", safeCount);
-        report.put("concurrency", safeThreads);
-        report.put("acceptedMessages", accepted[0]);
-        report.put("duplicateRejected", duplicate[0]);
+        report.put("totalMessages", outcomes.size());
+        report.put("concurrency", concurrency);
+        report.put("acceptedMessages", accepted);
+        report.put("duplicateRejected", duplicate);
+        report.put("rejectedMessages", rejected);
+        report.put("failedMessages", failed);
+        report.put("timedOutMessages", timedOut);
         report.put("elapsedMs", elapsedMs);
-        report.put("throughputMsgPerSec", throughput);
-        report.put("avgIngestDelayMs", BigDecimal.valueOf(avgIngestMs).setScale(2, RoundingMode.HALF_UP).doubleValue());
-        report.put("p95IngestDelayMs", p95IngestMs);
-        report.put("avgAlertLatencyMs", BigDecimal.valueOf(avgAlertMs).setScale(2, RoundingMode.HALF_UP).doubleValue());
+        report.put("throughputMsgPerSec", round(accepted * 1000.0 / elapsedMs));
+        report.put("avgIngestDelayMs", averageLatency(ingestLatencies));
+        report.put("p95IngestDelayMs", p95Rank == 0 ? null : ingestLatencies.get(p95Rank - 1));
+        report.put("avgAlertLatencyMs", averageLatency(alertLatencies));
         return report;
+    }
+
+    private static Double averageLatency(List<Long> samples) {
+        var average = samples.stream().mapToLong(Long::longValue).average();
+        return average.isPresent() ? round(average.getAsDouble()) : null;
+    }
+
+    private static double round(double value) {
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 }

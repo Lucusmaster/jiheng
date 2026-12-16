@@ -465,7 +465,10 @@ class IiotPlatformIntegrationTest {
                 .andExpect(jsonPath("$.data.totalMessages").value(120))
                 .andExpect(jsonPath("$.data.acceptedMessages").value(120))
                 .andExpect(jsonPath("$.data.throughputMsgPerSec").isNumber())
-                .andExpect(jsonPath("$.data.p95IngestDelayMs").isNumber());
+                .andExpect(jsonPath("$.data.p95IngestDelayMs").isNumber())
+                .andExpect(jsonPath("$.data.rejectedMessages").value(0))
+                .andExpect(jsonPath("$.data.failedMessages").value(0))
+                .andExpect(jsonPath("$.data.timedOutMessages").value(0));
     }
 
     @Test
