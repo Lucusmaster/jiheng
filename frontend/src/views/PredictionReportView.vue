@@ -78,7 +78,7 @@
                   <el-tag v-if="row.leadGainSec != null" :type="row.leadGainSec > 0 ? 'success' : 'info'" size="small">
                     {{ row.leadGainSec > 0 ? `+${row.leadGainSec}s` : `${row.leadGainSec}s` }}
                   </el-tag>
-                  <span v-else style="color: #94a3b8">无误报</span>
+                  <span v-else style="color: #94a3b8">无法比较</span>
                 </template>
               </el-table-column>
             </el-table>
@@ -138,7 +138,17 @@
     </div>
 
     <div class="panel-card" style="margin-top: 16px">
-      <strong style="display: block; margin-bottom: 10px">输送车间设备健康明细报表（近 7 天）</strong>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px">
+        <strong>输送车间设备健康明细报表（近 {{ reportWindowDays }} 天）</strong>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span style="font-size: 12px; color: #64748b">统计窗口：</span>
+          <el-select v-model="reportWindowDays" size="small" style="width: 110px" @change="loadAll">
+            <el-option :value="1" label="近 1 天" />
+            <el-option :value="7" label="近 7 天" />
+            <el-option :value="30" label="近 30 天" />
+          </el-select>
+        </div>
+      </div>
       <el-table :data="healthDevices" stripe>
         <el-table-column prop="deviceCode" label="设备编码" width="120" />
         <el-table-column prop="deviceName" label="设备名称" min-width="150" />
@@ -198,6 +208,7 @@ const benchEval = ref<any>(null)
 const predictions = ref<any[]>([])
 const healthDevices = ref<any[]>([])
 const metricDefinitions = ref<Record<string, string>>({})
+const reportWindowDays = ref(7)
 
 const factorVisible = ref(false)
 const parsedFactor = ref<any>(null)
@@ -284,7 +295,7 @@ async function runComparisonEval() {
 }
 
 async function loadAll() {
-  const [pRes, rRes] = await Promise.all([predictionApi.list(), reportApi.deviceHealth(7)])
+  const [pRes, rRes] = await Promise.all([predictionApi.list(), reportApi.deviceHealth(reportWindowDays.value)])
   predictions.value = pRes.data
   healthDevices.value = rRes.data.devices || []
   metricDefinitions.value = rRes.data.metricDefinitions || {}

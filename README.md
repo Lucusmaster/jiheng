@@ -103,9 +103,18 @@ cd backend
 mvn test
 ```
 
-内置 **21 个** JUnit 5 + MockMvc 自动化集成测试用例：
-* **15 项业务主链路测试**（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）：覆盖登录认证、角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+内置自动化测试用例（含基础集成、安全审计、告警工单、预测报表、模拟器压测与遥测/Redis 单元测试，详见合并后全量计数）：
+* **业务主链路集成测试**（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）：覆盖登录认证、角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
 * **6 项安全权限与操作审计测试**（[SecurityAndAuditIntegrationTest.java](backend/src/test/java/com/iiot/pm/SecurityAndAuditIntegrationTest.java)）：覆盖 `/api/auth/login-config` 无密配置探测、伪造/篡改 JWT 401 拒绝、WebSocket 握手 JWT 鉴权拦截、维修工单按目标状态与归属人的细粒度 RBAC 隔离、4 角色接口访问矩阵，以及登录成功/失败与越权拦截审计留痕（含真实操作人、客户端 IP 与事务独立提交验证）。
+* **65 项告警与工单闭环集成测试**（[AlertMaintenanceFlowIntegrationTest.java](backend/src/test/java/com/iiot/pm/AlertMaintenanceFlowIntegrationTest.java)）及 **2 项 Redis 防抖原子性单元测试**（[RedisTelemetryStateStoreTest.java](backend/src/test/java/com/iiot/pm/modules/telemetry/store/RedisTelemetryStateStoreTest.java)）：覆盖 `BETWEEN_OUT` 规则校验、防抖持续时长与重置、告警确认/升级/关闭并发原子性、工单取消解绑重派、返工清零、Redis Lua + Hash 原子计数与异常降级。
+* **6 项预测与报表独立集成测试**（[PredictionReportIntegrationTest.java](backend/src/test/java/com/iiot/pm/PredictionReportIntegrationTest.java)）：使用独立 H2 内存库并自建测试数据，覆盖窗口内最近 120 条采样、可解释因子分解、预测接口角色矩阵、复核校验、对照评测可复现性以及健康报表 MTTR、可用率与进行中停机计算。
+
+### 预测与报表口径
+
+* **风险评分取样**：每个指标按 `collected_at` 倒序取统计窗口内最近 120 条遥测，再按时间正序参与 Z-Score、线性趋势斜率与阈值逼近度计算，避免窗口数据量超过 120 时只评估最早一段。
+* **MTTR 与停机**：MTTR 仅统计窗口内已完工（`COMPLETED`/`CLOSED`）工单的 `repair_minutes`；进行中停机按设备最近一次进入 `FAULT`/`OFFLINE`/`MAINTENANCE` 的状态历史时间计算并裁剪到统计窗口，不再使用固定估算值。
+* **对照评测**：固定随机种子生成 9 段标注序列，同一 `seed` 重复调用逐段结果一致；`fixedTempThreshold`、`riskScoreThreshold` 可作为请求参数调整并在结果中回显。
+* **前端**：预测与报表页支持切换 1/7/30 天统计窗口；对照评测中无法比较提前量的行显示为“无法比较”，不再误标为“无误报”。
 
 ---
 
