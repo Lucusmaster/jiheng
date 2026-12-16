@@ -21,29 +21,53 @@
 
 ---
 
-## 二、快速启动方式
+## 二、环境要求与快速启动方式
+
+### 环境前置要求
+
+| 启动方式 | 所需环境 | 说明 |
+| :--- | :--- | :--- |
+| 方式 A / B（本地 `demo` 零 Docker 模式） | **JDK 17+**、**Maven 3.9+**、**Node.js 18+** | 使用内置 H2（MySQL 兼容模式）+ 内存状态存储，开箱即用 |
+| 方式 C（Docker Compose 全栈模式） | **Docker Desktop / Docker Engine + Compose v2** | 自动编排 MySQL 8 + Redis 7 + EMQX 5.8 + 前后端容器 |
 
 ### 方式 A：Windows 一键启动（推荐答辩 / 体验）
-确保已安装 JDK 17+ 与 Node.js 18+，直接双击根目录的 `启动机衡.cmd`（会自动检测并启动后端 `8080` 与前端 `5173`，就绪后自动打开浏览器）。
+确保已安装 **JDK 17+**、**Maven 3.9+** 与 **Node.js 18+** 并配置 `PATH`，直接双击根目录的 `启动机衡.cmd`（自动检测并启动后端 `8080` 与前端 `5173`，就绪后自动打开浏览器）。
 
-### 方式 B：命令行本地开发模式（默认 `demo` profile，零 Docker 依赖）
-```powershell
-# 1. 启动后端（端口 8080，自动初始化 M-01 ~ M-08 演示库与实时遥测流）
+> **缓存产物提醒**：`启动机衡.cmd` 默认复用已构建的 `backend/target/iiot-pm-backend-1.0.0.jar` 与 `frontend/dist/`。**修改源码后**请在终端运行 `启动机衡.cmd --rebuild` 强制重新打包，或改用下方方式 B 热重载开发。
+
+### 方式 B：命令行本地开发模式（默认 `demo` profile，跨平台通用）
+
+**Windows (PowerShell) / macOS / Linux（需开启两个终端分别启动前后端）：**
+```bash
+# 终端 1：启动后端（端口 8080，自动初始化 M-01 ~ M-08 演示库与实时遥测流）
 cd backend
 mvn spring-boot:run
 
-# 2. 启动前端（端口 5173）
+# 终端 2：启动前端（端口 5173）
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
 ### 方式 C：完整容器化部署（MySQL 8 + Redis 7 + EMQX 5.8 + 前后端）
+
+**Windows PowerShell：**
 ```powershell
 Copy-Item .env.example .env
-# 修改 .env 中本地口令后一键启动全部 5 个容器：
+# 编辑 .env，替换本地数据库、Redis、EMQX、JWT 与演示账号口令后启动全部 5 个容器：
 docker compose --profile full up -d --build
 ```
+
+**macOS / Linux：**
+```bash
+cp .env.example .env
+# 编辑 .env，替换本地口令后启动全部 5 个容器：
+docker compose --profile full up -d --build
+```
+
+> **Docker 模式重要说明**：
+> 1. **账号初始化口令**：`.env` 中的 `DEMO_INIT_PASSWORD` 在 `docker` 模式首次初始化数据库（`ALLOW_DEMO_INIT=true`）时同样生效。若您修改了该口令，登录页会自动识别并仅一键填入用户名，请手动输入 `.env` 中自定义的 `DEMO_INIT_PASSWORD`。
+> 2. **实时遥测流开关**：Docker 模式默认开启 `IIOT_AUTO_STREAM_ON_BOOT=true`（启动后自动生成历史波形并开启实时流）；如需静默启动，可在 `.env` 中将其设为 `false`，再于「模拟回放与压测」页面手动开启。
 
 * 前端监控平台：`http://127.0.0.1:5173`
 * 后端 Swagger 文档：`http://127.0.0.1:8080/swagger-ui.html`
@@ -51,9 +75,16 @@ docker compose --profile full up -d --build
 
 ---
 
-## 三、4 分钟答辩演示剧本（与代码 100% 对应）
+## 三、内置演示账号与 4 分钟答辩演示剧本
 
-演示账号统一使用 `.env` 中 `DEMO_INIT_PASSWORD` 初始化（本地 `demo` 模式默认 `IiotDemo@2026`，登录页支持一键填入）：
+演示账号统一使用环境变量 `DEMO_INIT_PASSWORD` 首次初始化（本地 `demo` 模式默认 `IiotDemo@2026`，登录页支持一键填入；若在 `.env` 自定义了口令则需手动输入）：
+
+| 用户名 | 角色编码 | 角色名称 | 核心权限范围 |
+| :--- | :--- | :--- | :--- |
+| `admin` | `ADMIN` | 平台管理员 | 设备注册/编辑、规则管理、工单全流程、操作审计日志 |
+| `engineer` | `ENGINEER` | 设备工程师 | 告警规则维护、告警确认/转单、工单派单/复核关闭、预测评测、模拟器压测 |
+| `technician` | `TECHNICIAN` | 维修人员 | 仅对指派给本人的工单执行接单（`IN_PROGRESS`）与完工填报（`COMPLETED`），禁止越权派单/关闭/取消 |
+| `supervisor` | `SUPERVISOR` | 生产主管 | 只读查看车间监控、设备健康/MTTR 报表与操作审计日志 |
 
 | 时间 | 演示步骤 | 页面与操作 | 评委核对证据 |
 | :--- | :--- | :--- | :--- |
@@ -67,13 +98,57 @@ docker compose --profile full up -d --build
 
 ## 四、自动化测试
 
-```powershell
+```bash
 cd backend
 mvn test
 ```
 
-内置 **15 个** JUnit 5 + MockMvc 端到端自动化集成测试用例（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)），覆盖登录认证、4 角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+内置 **21 个** JUnit 5 + MockMvc 自动化集成测试用例：
+* **15 项业务主链路测试**（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）：覆盖登录认证、角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+* **6 项安全权限与操作审计测试**（[SecurityAndAuditIntegrationTest.java](backend/src/test/java/com/iiot/pm/SecurityAndAuditIntegrationTest.java)）：覆盖 `/api/auth/login-config` 无密配置探测、伪造/篡改 JWT 401 拒绝、WebSocket 握手 JWT 鉴权拦截、维修工单按目标状态与归属人的细粒度 RBAC 隔离、4 角色接口访问矩阵，以及登录成功/失败与越权拦截审计留痕（含真实操作人、客户端 IP 与事务独立提交验证）。
 
-## 五、开源许可证
+---
 
-本项目的原创代码采用 [MIT 许可证](LICENSE)。第三方组件适用各自的许可证。
+## 五、团队分工与每周迭代进度
+
+### 1. 六人职责与分支分工
+
+| 编号 | 成员 | 角色与负责模块 | 对应分支 | 答辩核心代码入口 | 分工说明文档 |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | **陈智超**（组长） | 项目集成、登录与角色权限（JWT/RBAC）、操作审计、数据库初始化、Docker/脚本部署 | `part/01-integration-auth` | `SecurityConfig` / `JwtAuthenticationFilter` / `WebSocketAuthHandshakeInterceptor` / `AuditLogService` | [01-integration-auth.md](docs/team/01-integration-auth.md) |
+| 2 | **任子睿** | 设备档案、MQTT 接入、遥测入库、幂等/乱序/越界校验、心跳离线检测、WebSocket 推送 | `part/02-device-telemetry` | `TelemetryIngestionService.ingest()` / `MqttBridgeService` | [02-device-telemetry.md](docs/team/02-device-telemetry.md) |
+| 3 | **吴方圆** | 告警规则与防抖引擎、告警确认/升级/转单、维修工单状态机与流转历史 | `part/03-alerts-maintenance` | `AlertEngineService.evaluate()` / `MaintenanceOrderService.transitionStatus()` | [03-alerts-maintenance.md](docs/team/03-alerts-maintenance.md) |
+| 4 | **杨昊天** | 设备风险评分、固定阈值 vs 趋势评分对照评测、设备健康/可用率/MTTR 报表 | `part/04-prediction-reports` | `PredictiveMaintenanceService.evaluateDevice()` / `PredictiveBenchmarkService.runIndependentEvaluation()` | [04-prediction-reports.md](docs/team/04-prediction-reports.md) |
+| 5 | **姚杰缤** | 「机衡」工业蓝图车间工作台、监控大屏、实时波形监控、历史回放与维修交接界面 | `part/05-workshop-ui` | `JihengWorkshopView.vue` (`loadSelectedDeviceDetails` / `connectWs`) | [05-workshop-ui.md](docs/team/05-workshop-ui.md) |
+| 6 | **左玄明** | 电机故障与冷却模拟器、遥测接入并发压测、后端自动化集成测试用例 | `part/06-simulator-testing` / `part/06-simulator-testing-week2` | `TelemetrySimulatorService.runBenchmark()` / `IiotPlatformIntegrationTest` | [06-simulator-testing.md](docs/team/06-simulator-testing.md) |
+
+---
+
+### 2. 每周迭代记录
+
+#### 第 1 周（2026-12-09 · v2.0 融合版基线交付，已通过第一周教师审核）
+* **陈智超（1 号）**：确定选题与六人分工、搭建 GitHub 仓库与六分支协作流程；完成项目主架构集成、JWT 登录与 4 角色 RBAC、操作审计、MySQL/H2 双模式初始化与 Docker Compose 编排；合并全部 6 个模块分支至 `main`，修复 `启动机衡.cmd` 批处理语法与 CRLF 格式（`e720ed0`）并补充 MIT 协议（`1eeda79`）。
+* **任子睿（2 号）**：实现产线与设备档案管理、MQTT JSON 接入、遥测入库（`msgId` 幂等去重、乱序保留 `collected_at` 不覆写快照、物理区间越界拦截）、心跳离线检测与 WebSocket 实时广播（`434fff7`）。
+* **吴方圆（3 号）**：实现告警规则引擎、连续命中/持续时长防抖、告警确认/超时升级/一键转单、维修工单状态机与流转历史，完成 `AlertsView.vue` 与 `MaintenanceView.vue` 页面（`1870269`）。
+* **杨昊天（4 号）**：实现滑窗斜率 + 振动偏离风险评分、可解释因子与人工复核机制、固定随机种子独立样本对照评测接口以及设备健康/可用率/MTTR 报表页面（`c414baa`）。
+* **姚杰缤（5 号）**：完成「机衡」等距 SVG 车间蓝图工作台（`M-01`~`M-08` 实时态势、过热热环、真实历史波形拖动回放、维修交接面板）及总览大屏界面（`b799de1` / `84a0a5c`）。
+* **左玄明（6 号）**：实现实时遥测流与 6 类故障/边界模拟场景、高并发接入压测模块，编写 15 项端到端 MockMvc 集成测试并全部通过（`f4c5b6a`）。
+
+#### 第 2 周（2026-12-15 ~ 2026-12-16 · 代码审查问题修复与安全/健壮性加固，整合中）
+
+| 成员 | 本周状态 | 分支 / Commit | 本周核心工作内容 |
+| :--- | :---: | :--- | :--- |
+| **陈智超** | 已推送待合 `main` | `part/01-integration-auth` (`4655308`) | 新增 `/api/auth/login-config` 解决 Docker 改 `.env` 口令后登录页一键填入 401 问题；支持 `IIOT_AUTO_STREAM_ON_BOOT` 控制 Docker 自动遥测流；加固工单按目标状态与归属人的细粒度 RBAC 校验；新增 `WebSocketAuthHandshakeInterceptor` 强制校验 `/ws/telemetry` JWT 并调整 Nginx WS 3600s 超时；修复登录审计归属并补齐客户端 IP、登录失败及越权拦截独立事务留痕；统一 MySQL/H2 种子防抖配置；为 `启动机衡.cmd` 增加 `--rebuild`；新增 `SecurityAndAuditIntegrationTest`（6 项测试，后端共 21 项全过）。 |
+| **吴方圆** | 已推送待补文件并合 `main` | `part/03-alerts-maintenance` (`ac971ec`) | 补齐 `BETWEEN_OUT` 规则校验与告警触发/抑制后的防抖重置；将告警确认/关闭与告警-工单绑定改为条件更新保证并发原子性；实现工单取消自动解绑告警、返工清理上次完工数据；在 `AlertsView.vue` 新增 WebSocket 实时刷新与 `BETWEEN_OUT` 表单，在 `MaintenanceView.vue` 补齐取消与驳回返工操作。（注：Redis 防抖原子修复及新增 67 项测试文件待补充提交后统一合入 `main`。） |
+| **左玄明** | 已推送待解冲突合 `main` | `part/06-simulator-testing-week2` (`884ffbd` / `fbf193c`) | 修复模拟器未来时间戳与异步 MQTT 回放反馈、完善并发压测结果确认与失败路径覆盖、新增 `TelemetrySimulatorBenchmarkTest` 与前端冒烟测试，并整理一版全仓库审查修复集成供主干合并对照。 |
+| **任子睿** | 待推送第二周更新 | `part/02-device-telemetry`（基线 `434fff7`） | 计划协同评审 Redis 防抖原子化（Lua/Hash）、MQTT 通道同步回放与 WebSocket 鉴权联调。 |
+| **杨昊天** | 待推送第二周更新 | `part/04-prediction-reports`（基线 `c414baa`） | 计划复核预测评分在故障注入场景下的时序准确性与健康报表统计口径。 |
+| **姚杰缤** | 待推送第二周更新 | `part/05-workshop-ui`（基线 `84a0a5c`） | 计划将工作台派单硬编码 `assigneeId: 3` 改为动态查询维修员列表，并配合联调携带 JWT 的 WebSocket 连接。 |
+
+---
+
+### 3. 当前项目总体进度
+
+- [x] **阶段一（第 1 周）**：六大模块功能开发、前后端联调、15 项基础集成测试、Docker 全栈编排与 Windows 一键启动（已合入 `main` 并通过第一周审核）
+- [x] **阶段二（第 2 周 · 模块加固）**：完成全仓库静态源码审查；1 号（安全/RBAC/WS鉴权/审计/部署）、3 号（告警/工单并发与闭环/前端实时刷新）、6 号（模拟器压测与测试扩展）已推送本周优化分支
+- [ ] **阶段二（第 2 周 · 主干统合，进行中）**：收集 3 号补充的 Redis/测试文件及 2/4/5 号本周更新 → 统一解决 `MaintenanceOrderService`、`AlertsView`（WS token）等跨模块冲突并合并至 `main` → 全量复跑后端 `mvn test`、前端 `npm run build` 及 Docker Compose 全栈实测验收

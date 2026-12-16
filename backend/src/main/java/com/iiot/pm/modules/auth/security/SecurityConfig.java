@@ -45,7 +45,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/api/auth/login",
-                                "/api/auth/demo-accounts",
+                                "/api/auth/login-config",
+                                // WebSocket 握手由 WebSocketAuthHandshakeInterceptor 强制校验 JWT
                                 "/ws/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",

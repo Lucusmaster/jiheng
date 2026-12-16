@@ -25,7 +25,15 @@
         <el-table-column prop="createdAt" label="操作时间" width="175" />
         <el-table-column prop="username" label="账号" width="110" />
         <el-table-column prop="module" label="模块" width="120" />
-        <el-table-column prop="action" label="行为" width="140" />
+        <el-table-column prop="action" label="行为" width="150" />
+        <el-table-column prop="resultStatus" label="结果" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.resultStatus === 'FAIL' ? 'danger' : 'success'" size="small">
+              {{ row.resultStatus || 'SUCCESS' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="clientIp" label="客户端 IP" width="125" show-overflow-tooltip />
         <el-table-column prop="httpMethod" label="方法" width="75" />
         <el-table-column prop="requestUri" label="接口路径" width="220" show-overflow-tooltip />
         <el-table-column prop="detail" label="操作详情" min-width="220" show-overflow-tooltip />

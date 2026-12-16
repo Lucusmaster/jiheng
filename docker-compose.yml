@@ -85,6 +85,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-iiot_pm}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       SPRING_DATA_REDIS_HOST: redis
       MQTT_BROKER_URL: tcp://emqx:1883
+      IIOT_AUTO_STREAM_ON_BOOT: ${IIOT_AUTO_STREAM_ON_BOOT:-true}
     depends_on:
       mysql:
         condition: service_healthy

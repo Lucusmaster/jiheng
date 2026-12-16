@@ -140,6 +140,7 @@ public class MaintenanceOrderService {
 
         LocalDateTime now = LocalDateTime.now();
         Long operatorId = SecurityUtils.getCurrentUserId() != null ? SecurityUtils.getCurrentUserId() : 1L;
+        enforceTransitionPermission(order, from, to, operatorId);
         Device device = deviceService.getByIdOrThrow(order.getDeviceId());
 
         switch (to) {
@@ -195,6 +196,48 @@ public class MaintenanceOrderService {
         auditLogService.record("MAINTENANCE", "STATUS_" + to, "PATCH", "/api/maintenance-orders/" + id + "/status",
                 String.format("工单 %s 状态流转: %s -> %s", order.getOrderNo(), from, to));
         return order;
+    }
+
+    private void enforceTransitionPermission(MaintenanceOrder order, String from, String to, Long operatorId) {
+        if (SecurityUtils.getCurrentUser() == null) {
+            return;
+        }
+        boolean isManager = SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("ENGINEER");
+        boolean isTechnician = SecurityUtils.hasRole("TECHNICIAN");
+
+        boolean managerOnlyTarget = "ASSIGNED".equals(to)
+                || "CLOSED".equals(to)
+                || "CANCELLED".equals(to)
+                || ("COMPLETED".equals(from) && "IN_PROGRESS".equals(to));
+
+        if (managerOnlyTarget) {
+            if (!isManager) {
+                auditLogService.recordFailure("MAINTENANCE", "RBAC_DENIED_" + to, "PATCH",
+                        "/api/maintenance-orders/" + order.getId() + "/status",
+                        String.format("越权拦截：尝试将工单 %s 从 %s 变更为 %s", order.getOrderNo(), from, to));
+                throw new BusinessException(403, String.format("权限不足：仅管理员或设备工程师允许执行工单流转 %s -> %s", from, to));
+            }
+            return;
+        }
+
+        if ("IN_PROGRESS".equals(to) || "COMPLETED".equals(to)) {
+            if (isManager) {
+                return;
+            }
+            if (!isTechnician) {
+                auditLogService.recordFailure("MAINTENANCE", "RBAC_DENIED_" + to, "PATCH",
+                        "/api/maintenance-orders/" + order.getId() + "/status",
+                        String.format("越权拦截：非维修角色尝试将工单 %s 变更为 %s", order.getOrderNo(), to));
+                throw new BusinessException(403, "权限不足：当前角色无权操作该维修工单");
+            }
+            if (order.getAssigneeId() == null || !order.getAssigneeId().equals(operatorId)) {
+                auditLogService.recordFailure("MAINTENANCE", "RBAC_DENIED_OWNER_" + to, "PATCH",
+                        "/api/maintenance-orders/" + order.getId() + "/status",
+                        String.format("越权拦截：维修员(uid=%s)尝试操作他人/未指派工单 %s(assigneeId=%s)",
+                                operatorId, order.getOrderNo(), order.getAssigneeId()));
+                throw new BusinessException(403, "权限不足：维修人员仅允许操作指派给本人的工单");
+            }
+        }
     }
 
     private void recordHistory(Long orderId, String fromStatus, String toStatus, Long operatorId, String remark) {

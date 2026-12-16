@@ -52,13 +52,14 @@ INSERT INTO device_metric (
   (6, 'vibration',   '振动速度', 'mm/s',   0.0000,  50.0000,  0.5000,  4.2000, 2),
   (6, 'current',     '运行电流', 'A',      0.0000, 150.0000, 12.0000, 35.0000, 2);
 
+-- 默认告警规则（与 sql/02_seed_demo.sql 保持一致：持续 2s 且连续命中 3 次触发防抖告警）
 INSERT INTO alert_rule (
   id, rule_name, device_id, device_type, metric_code, operator_type,
   threshold_value, duration_seconds, consecutive_count, severity, escalate_after_min, enabled, created_by
 ) VALUES
-  (1, 'T-04 输送电机轴承持续高温告警', NULL, 'MOTOR', 'temperature', 'GTE', 75.0000, 0, 3, 'CRITICAL', 15, 1, 2),
-  (2, 'V-02 输送电机轴承振动超限预警', NULL, 'MOTOR', 'vibration',   'GT',   4.8000, 0, 3, 'WARNING',  30, 1, 2),
-  (3, 'C-01 输送电机过流保护告警',     NULL, 'MOTOR', 'current',     'GT',  42.0000, 0, 3, 'CRITICAL', 10, 1, 2);
+  (1, 'T-04 输送电机轴承持续高温告警', NULL, 'MOTOR', 'temperature', 'GTE', 75.0000, 2, 3, 'CRITICAL', 15, 1, 2),
+  (2, 'V-02 输送电机轴承振动超限预警', NULL, 'MOTOR', 'vibration',   'GT',   4.8000, 2, 3, 'WARNING',  30, 1, 2),
+  (3, 'C-01 输送电机过流保护告警',     NULL, 'MOTOR', 'current',     'GT',  42.0000, 2, 3, 'CRITICAL', 10, 1, 2);
 
 ALTER TABLE sys_role ALTER COLUMN id RESTART WITH 10;
 ALTER TABLE sys_user ALTER COLUMN id RESTART WITH 10;
