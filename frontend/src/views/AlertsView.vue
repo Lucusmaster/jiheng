@@ -327,9 +327,14 @@ function scheduleAlertRefresh() {
 
 function connectWs() {
   if (unmounted) return
+  const token = localStorage.getItem('iiot_token') || ''
+  if (!token) {
+    wsConnected.value = false
+    return
+  }
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
   try {
-    ws = new WebSocket(`${proto}://${window.location.host}/ws/telemetry`)
+    ws = new WebSocket(`${proto}://${window.location.host}/ws/telemetry?token=${encodeURIComponent(token)}`)
   } catch {
     scheduleReconnect()
     return

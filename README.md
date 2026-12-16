@@ -103,11 +103,13 @@ cd backend
 mvn test
 ```
 
-内置自动化测试用例（含基础集成、安全审计、告警工单、预测报表、模拟器压测与遥测/Redis 单元测试，详见合并后全量计数）：
-* **业务主链路集成测试**（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）：覆盖登录认证、角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
-* **6 项安全权限与操作审计测试**（[SecurityAndAuditIntegrationTest.java](backend/src/test/java/com/iiot/pm/SecurityAndAuditIntegrationTest.java)）：覆盖 `/api/auth/login-config` 无密配置探测、伪造/篡改 JWT 401 拒绝、WebSocket 握手 JWT 鉴权拦截、维修工单按目标状态与归属人的细粒度 RBAC 隔离、4 角色接口访问矩阵，以及登录成功/失败与越权拦截审计留痕（含真实操作人、客户端 IP 与事务独立提交验证）。
+内置 **100 个** JUnit 5 自动化测试用例（7 个测试类，执行 `mvn test` 全部通过）：
+* **15 项业务主链路集成测试**（[IiotPlatformIntegrationTest.java](backend/src/test/java/com/iiot/pm/IiotPlatformIntegrationTest.java)）：覆盖登录认证、角色越权 401/403 拦截、设备注册防重、遥测入库、重复消息幂等、乱序不覆写快照、越界值拦截、心跳离线检测、`M-07` 防抖防风暴、告警转单、工单非法跳变拦截与全流转、可解释预测复核、健康报表、并发压测以及独立样本对照评测可复现性。
+* **6 项安全权限与操作审计集成测试**（[SecurityAndAuditIntegrationTest.java](backend/src/test/java/com/iiot/pm/SecurityAndAuditIntegrationTest.java)）：覆盖 `/api/auth/login-config` 无密配置探测、伪造/篡改 JWT 401 拒绝、WebSocket 握手 JWT 鉴权拦截、维修工单按目标状态与归属人的细粒度 RBAC 隔离、4 角色接口访问矩阵，以及登录成功/失败与越权拦截审计留痕（含真实操作人、客户端 IP 与事务独立提交验证）。
 * **65 项告警与工单闭环集成测试**（[AlertMaintenanceFlowIntegrationTest.java](backend/src/test/java/com/iiot/pm/AlertMaintenanceFlowIntegrationTest.java)）及 **2 项 Redis 防抖原子性单元测试**（[RedisTelemetryStateStoreTest.java](backend/src/test/java/com/iiot/pm/modules/telemetry/store/RedisTelemetryStateStoreTest.java)）：覆盖 `BETWEEN_OUT` 规则校验、防抖持续时长与重置、告警确认/升级/关闭并发原子性、工单取消解绑重派、返工清零、Redis Lua + Hash 原子计数与异常降级。
 * **6 项预测与报表独立集成测试**（[PredictionReportIntegrationTest.java](backend/src/test/java/com/iiot/pm/PredictionReportIntegrationTest.java)）：使用独立 H2 内存库并自建测试数据，覆盖窗口内最近 120 条采样、可解释因子分解、预测接口角色矩阵、复核校验、对照评测可复现性以及健康报表 MTTR、可用率与进行中停机计算。
+* **3 项模拟器压测单元测试**（[TelemetrySimulatorBenchmarkTest.java](backend/src/test/java/com/iiot/pm/modules/simulator/service/TelemetrySimulatorBenchmarkTest.java)）：覆盖并发压测吞吐、结果确认与失败路径统计。
+* **3 项 MQTT 桥接单元测试**（[MqttBridgeServiceTest.java](backend/src/test/java/com/iiot/pm/modules/telemetry/service/MqttBridgeServiceTest.java)）：覆盖畸形 JSON 容错、有效报文委托入库及本地回环链路。
 
 ### 预测与报表口径
 
@@ -125,11 +127,11 @@ mvn test
 | 编号 | 成员 | 角色与负责模块 | 对应分支 | 答辩核心代码入口 | 分工说明文档 |
 | :---: | :--- | :--- | :--- | :--- | :--- |
 | 1 | **陈智超**（组长） | 项目集成、登录与角色权限（JWT/RBAC）、操作审计、数据库初始化、Docker/脚本部署 | `part/01-integration-auth` | `SecurityConfig` / `JwtAuthenticationFilter` / `WebSocketAuthHandshakeInterceptor` / `AuditLogService` | [01-integration-auth.md](docs/team/01-integration-auth.md) |
-| 2 | **任子睿** | 设备档案、MQTT 接入、遥测入库、幂等/乱序/越界校验、心跳离线检测、WebSocket 推送 | `part/02-device-telemetry` | `TelemetryIngestionService.ingest()` / `MqttBridgeService` | [02-device-telemetry.md](docs/team/02-device-telemetry.md) |
+| 2 | **任子睿** | 设备档案、MQTT 接入、遥测入库、幂等/乱序/越界校验、心跳离线检测、WebSocket 推送 | `part/02-device-telemetry` / `part/07-hardening-v2` | `TelemetryIngestionService.ingest()` / `MqttBridgeService` | [02-device-telemetry.md](docs/team/02-device-telemetry.md) |
 | 3 | **吴方圆** | 告警规则与防抖引擎、告警确认/升级/转单、维修工单状态机与流转历史 | `part/03-alerts-maintenance` | `AlertEngineService.evaluate()` / `MaintenanceOrderService.transitionStatus()` | [03-alerts-maintenance.md](docs/team/03-alerts-maintenance.md) |
-| 4 | **杨昊天** | 设备风险评分、固定阈值 vs 趋势评分对照评测、设备健康/可用率/MTTR 报表 | `part/04-prediction-reports` | `PredictiveMaintenanceService.evaluateDevice()` / `PredictiveBenchmarkService.runIndependentEvaluation()` | [04-prediction-reports.md](docs/team/04-prediction-reports.md) |
+| 4 | **杨昊天** | 设备风险评分、固定阈值 vs 趋势评分对照评测、设备健康/可用率/MTTR 报表 | `part/04-prediction-reports` / `part/04-prediction-reports-optimization` | `PredictiveMaintenanceService.evaluateDevice()` / `PredictiveBenchmarkService.runIndependentEvaluation()` | [04-prediction-reports.md](docs/team/04-prediction-reports.md) |
 | 5 | **姚杰缤** | 「机衡」工业蓝图车间工作台、监控大屏、实时波形监控、历史回放与维修交接界面 | `part/05-workshop-ui` | `JihengWorkshopView.vue` (`loadSelectedDeviceDetails` / `connectWs`) | [05-workshop-ui.md](docs/team/05-workshop-ui.md) |
-| 6 | **左玄明** | 电机故障与冷却模拟器、遥测接入并发压测、后端自动化集成测试用例 | `part/06-simulator-testing` / `part/06-simulator-testing-week2` | `TelemetrySimulatorService.runBenchmark()` / `IiotPlatformIntegrationTest` | [06-simulator-testing.md](docs/team/06-simulator-testing.md) |
+| 6 | **左玄明** | 电机故障与冷却模拟器、遥测接入并发压测、后端自动化集成测试用例 | `part/06-simulator-testing` | `TelemetrySimulatorService.runBenchmark()` / `IiotPlatformIntegrationTest` | [06-simulator-testing.md](docs/team/06-simulator-testing.md) |
 
 ---
 
@@ -143,21 +145,21 @@ mvn test
 * **姚杰缤（5 号）**：完成「机衡」等距 SVG 车间蓝图工作台（`M-01`~`M-08` 实时态势、过热热环、真实历史波形拖动回放、维修交接面板）及总览大屏界面（`b799de1` / `84a0a5c`）。
 * **左玄明（6 号）**：实现实时遥测流与 6 类故障/边界模拟场景、高并发接入压测模块，编写 15 项端到端 MockMvc 集成测试并全部通过（`f4c5b6a`）。
 
-#### 第 2 周（2026-12-15 ~ 2026-12-16 · 代码审查问题修复与安全/健壮性加固，整合中）
+#### 第 2 周（2026-12-15 ~ 2026-12-16 · 深度代码审查问题修复、安全与并发加固，全组 6 人均已合入 `main`）
 
 | 成员 | 本周状态 | 分支 / Commit | 本周核心工作内容 |
 | :--- | :---: | :--- | :--- |
-| **陈智超** | 已推送待合 `main` | `part/01-integration-auth` (`4655308`) | 新增 `/api/auth/login-config` 解决 Docker 改 `.env` 口令后登录页一键填入 401 问题；支持 `IIOT_AUTO_STREAM_ON_BOOT` 控制 Docker 自动遥测流；加固工单按目标状态与归属人的细粒度 RBAC 校验；新增 `WebSocketAuthHandshakeInterceptor` 强制校验 `/ws/telemetry` JWT 并调整 Nginx WS 3600s 超时；修复登录审计归属并补齐客户端 IP、登录失败及越权拦截独立事务留痕；统一 MySQL/H2 种子防抖配置；为 `启动机衡.cmd` 增加 `--rebuild`；新增 `SecurityAndAuditIntegrationTest`（6 项测试，后端共 21 项全过）。 |
-| **吴方圆** | 已推送待补文件并合 `main` | `part/03-alerts-maintenance` (`ac971ec`) | 补齐 `BETWEEN_OUT` 规则校验与告警触发/抑制后的防抖重置；将告警确认/关闭与告警-工单绑定改为条件更新保证并发原子性；实现工单取消自动解绑告警、返工清理上次完工数据；在 `AlertsView.vue` 新增 WebSocket 实时刷新与 `BETWEEN_OUT` 表单，在 `MaintenanceView.vue` 补齐取消与驳回返工操作。（注：Redis 防抖原子修复及新增 67 项测试文件待补充提交后统一合入 `main`。） |
-| **左玄明** | 已推送待解冲突合 `main` | `part/06-simulator-testing-week2` (`884ffbd` / `fbf193c`) | 修复模拟器未来时间戳与异步 MQTT 回放反馈、完善并发压测结果确认与失败路径覆盖、新增 `TelemetrySimulatorBenchmarkTest` 与前端冒烟测试，并整理一版全仓库审查修复集成供主干合并对照。 |
-| **任子睿** | 待推送第二周更新 | `part/02-device-telemetry`（基线 `434fff7`） | 计划协同评审 Redis 防抖原子化（Lua/Hash）、MQTT 通道同步回放与 WebSocket 鉴权联调。 |
-| **杨昊天** | 待推送第二周更新 | `part/04-prediction-reports`（基线 `c414baa`） | 计划复核预测评分在故障注入场景下的时序准确性与健康报表统计口径。 |
-| **姚杰缤** | 待推送第二周更新 | `part/05-workshop-ui`（基线 `84a0a5c`） | 计划将工作台派单硬编码 `assigneeId: 3` 改为动态查询维修员列表，并配合联调携带 JWT 的 WebSocket 连接。 |
+| **陈智超** | **已合并至 `main`** | `part/01-integration-auth` (`4655308` / `5a9770f`) | 新增 `/api/auth/login-config` 解决 Docker 改 `.env` 口令后登录页一键填入 401 问题；支持 `IIOT_AUTO_STREAM_ON_BOOT` 控制 Docker 自动遥测流；加固工单按目标状态与归属人的细粒度 RBAC 校验；新增 `WebSocketAuthHandshakeInterceptor` 强制校验 `/ws/telemetry` JWT 并调整 Nginx WS 3600s 超时；修复登录审计归属并补齐客户端 IP、登录失败及越权拦截独立事务留痕；统一 MySQL/H2 种子防抖配置；为 `启动机衡.cmd` 增加 `--rebuild`；新增 6 项安全审计集成测试；完成 6 人分支主干统合、`AlertsView` WS 鉴权适配与模拟器时间戳修正。 |
+| **任子睿** | **已合并至 `main`** | `part/07-hardening-v2` (`0d8d70e`) | 遥测热路径 `last_seen_at` 按设备 5s 节流写库降低高频写放大；`MqttBridgeService` 按 `msgId` 关联 `CompletableFuture` 同步等待订阅回调回传真实入库结果；`TelemetryWebSocketHandler` 增加 30s 定时 `PingMessage` 保活；新增 3 项 `MqttBridgeServiceTest` 单元测试。 |
+| **吴方圆** | **已合并至 `main`** | `part/03-alerts-maintenance` (`ac971ec`) + `tmp/alert-module-review-extras` (`64a3e73`) | 补齐 `BETWEEN_OUT` 规则校验与告警触发/抑制后的防抖重置；将告警确认/关闭与告警-工单绑定改为条件更新保证并发原子性；实现工单取消自动解绑告警、返工清理上次完工数据；在 `AlertsView.vue` 新增 WebSocket 实时刷新与 `BETWEEN_OUT` 表单，在 `MaintenanceView.vue` 补齐取消与驳回返工操作；完成 Lua + Hash Redis 防抖原子化并新增 65 项集成测试与 2 项 Redis 单元测试。 |
+| **杨昊天** | **已合并至 `main`** | `part/04-prediction-reports-optimization` (`8195ad2`) | 修复预测评估滑窗取样由最早 120 条改为最新 120 条遥测记录；按统计窗口内完工工单计算 MTTR 并基于状态历史计算进行中停机时长；前端报表支持切换 1/7/30 天窗口并修正空提前量文案；新增 6 项独立 `PredictionReportIntegrationTest` 集成测试。 |
+| **姚杰缤** | **已合并至 `main`** | `part/05-workshop-ui` (`dfc0d6d`) | 将「机衡」车间工作台派单硬编码 `assigneeId: 3` 改造为通过接口动态加载维修员列表与选择派单，并完成与携带 JWT 的 WebSocket 连接联调整合。 |
+| **左玄明** | **已合并至 `main`** | `part/06-simulator-testing` (`18dd405`) | 改进模拟器并发压测结果确认与失败路径统计、`SimulatorView.vue` 压测明细展示，扩展基础集成测试边界校验并新增 3 项 `TelemetrySimulatorBenchmarkTest` 单元测试。 |
 
 ---
 
 ### 3. 当前项目总体进度
 
 - [x] **阶段一（第 1 周）**：六大模块功能开发、前后端联调、15 项基础集成测试、Docker 全栈编排与 Windows 一键启动（已合入 `main` 并通过第一周审核）
-- [x] **阶段二（第 2 周 · 模块加固）**：完成全仓库静态源码审查；1 号（安全/RBAC/WS鉴权/审计/部署）、3 号（告警/工单并发与闭环/前端实时刷新）、6 号（模拟器压测与测试扩展）已推送本周优化分支
-- [ ] **阶段二（第 2 周 · 主干统合，进行中）**：收集 3 号补充的 Redis/测试文件及 2/4/5 号本周更新 → 统一解决 `MaintenanceOrderService`、`AlertsView`（WS token）等跨模块冲突并合并至 `main` → 全量复跑后端 `mvn test`、前端 `npm run build` 及 Docker Compose 全栈实测验收
+- [x] **阶段二（第 2 周 · 全员审查加固与主干统合）**：6 位成员全部完成第二周专项修复并合并至 `main`，统一补齐全前端 WebSocket JWT 鉴权与模拟器历史时间戳，后端 **100 / 100 自动化测试全部通过**
+- [ ] **阶段三（答辩前实测验收）**：在具备 Node.js 与 Docker 的环境执行 `cd frontend && npm run build` 与 `docker compose --profile full up -d --build` 完成端到端演练与答辩彩排

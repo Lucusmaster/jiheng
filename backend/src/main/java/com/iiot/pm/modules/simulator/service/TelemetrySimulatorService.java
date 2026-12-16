@@ -139,9 +139,9 @@ public class TelemetrySimulatorService implements ApplicationRunner {
 
         switch (code) {
             case "FAULT_SPIKE" -> {
-                // Inject 5 escalating overheating & high vibration points (crossing 75℃ T-04 threshold)
+                // Inject 5 escalating overheating & high vibration points ending at now (avoid future timestamps)
                 for (int i = 0; i < 5; i++) {
-                    LocalDateTime ts = now.plusSeconds(i * 2L);
+                    LocalDateTime ts = now.minusSeconds((4 - i) * 2L);
                     results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
                             .msgId("fault-temp-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
@@ -166,7 +166,7 @@ public class TelemetrySimulatorService implements ApplicationRunner {
                 double[] temps = {71.2, 68.4, 64.9, 61.5};
                 double[] vibs = {3.4, 2.9, 2.4, 2.1};
                 for (int i = 0; i < temps.length; i++) {
-                    LocalDateTime ts = now.plusSeconds(i * 2L);
+                    LocalDateTime ts = now.minusSeconds((temps.length - 1 - i) * 2L);
                     results.add(mqttBridgeService.publishAndIngest(TelemetryMessage.builder()
                             .msgId("cool-temp-" + UUID.randomUUID())
                             .deviceCode(device.getDeviceCode())
