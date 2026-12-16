@@ -44,6 +44,17 @@ public class AlertRuleService {
         if (!ALLOWED_SEVERITIES.contains(severity)) {
             throw new BusinessException("不支持的告警级别: " + severity);
         }
+        if ("BETWEEN_OUT".equals(op)) {
+            if (rule.getThresholdSecondary() == null) {
+                throw new BusinessException("区间外告警(BETWEEN_OUT)必须填写次阈值 thresholdSecondary");
+            }
+            if (rule.getThresholdSecondary().compareTo(rule.getThresholdValue()) <= 0) {
+                throw new BusinessException("区间外告警的次阈值(上限)必须大于主阈值(下限)");
+            }
+        } else {
+            // 非区间外运算符不使用次阈值，避免前端切换运算符后残留脏数据
+            rule.setThresholdSecondary(null);
+        }
         rule.setOperatorType(op);
         rule.setSeverity(severity);
         if (rule.getDurationSeconds() == null || rule.getDurationSeconds() < 0) rule.setDurationSeconds(0);

@@ -63,6 +63,8 @@ public class AlertEngineService {
                     .eq(AlertEvent::getDeviceId, device.getId())
                     .in(AlertEvent::getStatus, List.of("OPEN", "ACKNOWLEDGED", "ESCALATED")));
             if (activeCount > 0) {
+                // 已有活跃告警时清理防抖累计，告警关闭后的下一次越限必须重新满足连续命中/持续时长
+                stateStore.resetDebounce(rule.getId(), device.getId());
                 continue;
             }
 
@@ -88,6 +90,8 @@ public class AlertEngineService {
             event.setCreatedAt(now);
             event.setUpdatedAt(now);
             alertEventMapper.insert(event);
+            // 告警已落地，重置防抖累计，防止下次越限仅凭一次命中就重复触发
+            stateStore.resetDebounce(rule.getId(), device.getId());
 
             if ("CRITICAL".equals(rule.getSeverity()) && !"MAINTENANCE".equals(device.getOnlineStatus())) {
                 deviceService.updateOnlineStatus(device, "FAULT", "触发严重告警: " + event.getAlertNo(), null);
@@ -114,7 +118,7 @@ public class AlertEngineService {
     }
 
     private boolean isBreached(BigDecimal value, AlertRule rule) {
-        if (value == null || rule.getThresholdValue() == null) {
+        if (value == null || rule.getThresholdValue() == null || rule.getOperatorType() == null) {
             return false;
         }
         int cmp = value.compareTo(rule.getThresholdValue());

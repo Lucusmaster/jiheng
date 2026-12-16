@@ -18,6 +18,7 @@
           <el-option label="IN_PROGRESS" value="IN_PROGRESS" />
           <el-option label="COMPLETED" value="COMPLETED" />
           <el-option label="CLOSED" value="CLOSED" />
+          <el-option label="CANCELLED" value="CANCELLED" />
         </el-select>
         <el-select v-model="query.priority" placeholder="优先级" clearable style="width: 130px">
           <el-option label="URGENT" value="URGENT" />
@@ -44,7 +45,7 @@
         </el-table-column>
         <el-table-column prop="repairMinutes" label="修复耗时(分)" width="110" />
         <el-table-column prop="spareParts" label="备件记录" width="150" show-overflow-tooltip />
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'PENDING' && auth.hasAnyRole('ADMIN', 'ENGINEER')" link type="primary" @click="openAssign(row)">
               派单
@@ -57,6 +58,17 @@
             </el-button>
             <el-button v-if="row.status === 'COMPLETED' && auth.hasAnyRole('ADMIN', 'ENGINEER')" link type="primary" @click="closeOrder(row)">
               验收关闭
+            </el-button>
+            <el-button v-if="row.status === 'COMPLETED' && auth.hasAnyRole('ADMIN', 'ENGINEER')" link type="warning" @click="reworkOrder(row)">
+              退回返工
+            </el-button>
+            <el-button
+              v-if="(row.status === 'PENDING' || row.status === 'ASSIGNED') && auth.hasAnyRole('ADMIN', 'ENGINEER')"
+              link
+              type="danger"
+              @click="cancelOrder(row)"
+            >
+              取消
             </el-button>
             <el-button link type="info" @click="openHistory(row)">流转史</el-button>
           </template>
@@ -157,7 +169,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { authApi, deviceApi, maintenanceApi } from '../api/iiot'
 import { useAuthStore } from '../stores/auth'
 
@@ -260,6 +272,28 @@ async function submitComplete() {
 async function closeOrder(row: any) {
   await maintenanceApi.updateStatus(row.id, { targetStatus: 'CLOSED', remark: '工程师验收合格，关闭工单与关联告警' })
   ElMessage.success('工单已验收关闭')
+  loadData()
+}
+
+async function reworkOrder(row: any) {
+  try {
+    await ElMessageBox.confirm('确认验收不合格并退回维修人员返工？', '退回返工', { type: 'warning' })
+  } catch {
+    return
+  }
+  await maintenanceApi.updateStatus(row.id, { targetStatus: 'IN_PROGRESS', remark: '验收不合格，退回返工' })
+  ElMessage.success('工单已退回返工，设备恢复 MAINTENANCE 状态')
+  loadData()
+}
+
+async function cancelOrder(row: any) {
+  try {
+    await ElMessageBox.confirm('取消后工单不可恢复；若关联告警，告警将解除绑定并可重新派单。', '取消工单', { type: 'warning' })
+  } catch {
+    return
+  }
+  await maintenanceApi.updateStatus(row.id, { targetStatus: 'CANCELLED', remark: '工单已取消，解除关联告警绑定' })
+  ElMessage.success('工单已取消')
   loadData()
 }
 
